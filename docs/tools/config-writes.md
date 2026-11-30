@@ -31,33 +31,17 @@ object namespace; a namespace configuration, `nscfg`, needs the `squatter`
 or `root` role. `force`, which only `root` may use and which overrides the
 protection of a running resource, is not offered.
 
-## The reference of the format: `om3://resources/object-config`
+## The format of a configuration
 
-The reference of the configuration file of an object,
-[`docs/object-config.md`](../object-config.md), is no longer embedded: an
-`AIManager` publishes it in the collector as the resource `object-config` for
-the `om3` backend, which the MCP serves as `om3://resources/object-config`
-(see [resources and skills](../content.md)). Read from the daemon code
-(`core/xconfig`, `core/object`, `core/keyop`) and its keyword catalog, it
-gives the sections of a file, a resource and the driver its `type` selects,
-the free sections `env`, `labels` and `data`, and `subset#`; the syntax of the
-scopes and of the references, with an example of each; three examples; the
-update operators; and what follows a creation, the flag stopped, then
-`provision_object`, which provisions and starts the object. The descriptions
-of `create_object` and `update_object_config` tell the model to read it, when
-the server lists it, in the same turn as the call: the OpenSVC AI agent keeps
-no string longer than 256 bytes of the earlier turns, so that a reference read
-in one turn is gone in the next.
-
-A test keeps the examples honest: each section of each example is checked
-against a snapshot of the keyword catalog of the daemon,
-`cmd/om3-mcp/testdata/keywords.json`, taken from dev5 for the `DEFAULT`
-section, a subset section and the drivers the examples use; a keyword
-missing from it, a driver it does not hold, or a scope on a keyword that
-takes none fails the test. The daemon holds a keyword it does not know for
-a warning it does not return, so that the reference, and the check of each
-keyword with `list_object_config_keywords`, are what keeps the model from
-writing one.
+The MCP embeds no reference of the configuration file of an object, and its
+descriptions name none: `create_object` tells the model to start from the
+configuration of a similar object, which `get_object_config` gives, and both
+tools to check the keywords of each resource with `list_object_config_keywords`
+rather than from memory; `validate_object_config` then tells the warnings of
+the configuration written. An `AIManager` who wants the model to read a
+reference publishes it in the collector for the `om3` backend (see
+[resources and skills](../content.md)), its description telling when to read
+it: the AI agent lists the resources at each turn, with their descriptions.
 
 ## `update_object_config`
 
