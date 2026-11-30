@@ -1,5 +1,12 @@
 # OPENSVC_MCP_AUTH_CONFIG_FILE=/etc/opensvc-mcp/auth.yaml
 # Values are fictional. No secret values belong in this file or in Git.
+#
+# The token-exchange profiles (RFC 8693), by name. A profile serves:
+# - the cluster entries of clusters.yaml whose auth.profile names it: the
+#   HTTPS calls of external agents to their daemon;
+# - the collector, when OPENSVC_MCP_COLLECTOR_AUTH_PROFILE names it: the reads
+#   of its resources and skills, on HTTPS and on the delegated Unix socket.
+# A socket-only server reads this file for the collector alone.
 version: 1
 profiles:
   customer-sso:
@@ -7,6 +14,7 @@ profiles:
     issuer: https://sso.example.com/oauth/opensvc-mcp-exchange/
     client_id: opensvc-mcp-exchange
     client_secret_file: /etc/opensvc-mcp/secrets/opensvc-mcp-exchange
+    # client_secret_basic (default) or client_secret_post.
     token_endpoint_auth_method: client_secret_basic
     # Technical scopes the SSO needs to emit daemon claims (e.g. entitlements).
     scopes: [opensvc-mcp]
@@ -14,3 +22,10 @@ profiles:
     # Omit tls for system roots. For a private SSO CA:
     # tls:
     #   ca_file: /etc/opensvc-mcp/ca/sso.pem
+#
+# In the SSO, the exchange client of a profile may issue tokens for the
+# audiences it exchanges for: each auth.audience of clusters.yaml, and
+# OPENSVC_MCP_COLLECTOR_AUDIENCE. For the collector on the socket, it also
+# accepts as subject tokens those of the OpenID provider of each cluster, a
+# federated provider of the client with Authentik; else the exchange fails
+# with invalid_grant.
