@@ -16,9 +16,9 @@ listeners, through the MCP protocol:
 
 The skills follow the MCP Skills extension, `io.modelcontextprotocol/skills`
 ([SEP-2640](https://modelcontextprotocol.io/extensions/skills/overview)),
-declared with the resources capability, `directoryRead` false. The routes and
-the rules of the objects are those of the collector; see the collector API
-document of oc3-mcp, `docs/collector-ai-content.md`.
+declared with the resources capability, `directoryRead` false. The objects, their rules, the routes and
+who may write them are those of the collector: see its API, `server/api.yaml`
+of opensvc/oc3.
 
 Each MCP request reads the collector as the user, and the MCP keeps nothing:
 the collector applies the groups each object is published to. A 404 of the
@@ -81,29 +81,6 @@ alone. No network contact occurs at startup.
 
 ## The objects OpenSVC ships
 
-The skills live in the collector only: an `AIManager` writes and publishes
-each for the `om3` backend, and the MCP reads it; this repository keeps none.
-
-One object was embedded in the MCP before. Its text is kept here, for an
-`AIManager` to publish in the collector:
-[object-config.md](object-config.md), the reference of the configuration
-file of an object, which the descriptions of `create_object` and
-`update_object_config` tell the model to read as
-`om3://resources/object-config` when the server lists it. A test checks its
-examples against the keyword catalog of the daemon.
-
-```sh
-# COLLECTOR_URL as OPENSVC_MCP_COLLECTOR_URL, TOKEN a collector token of an AIManager
-jq -n --rawfile body docs/object-config.md '{
-  name: "object-config",
-  title: "Object configuration",
-  description: "The configuration file of an OpenSVC v3 object: its sections, the resources and their driver, the free sections, the scopes and references, examples, the update operators, and what follows a creation. Read it before writing a configuration with create_object or update_object_config.",
-  backends: ["om3"],
-  body: $body
-}' | curl -sS -X POST "$COLLECTOR_URL/ai/resources" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @-
-```
-
-A later version replaces it with `PUT` on `/ai/resources/object-config`, the
-same JSON without `name`. A skill is published the same way on `/ai/skills`,
-its whole `SKILL.md` as `body`, and replaced on `/ai/skills/<name>`.
+None: the resources and the skills live in the collector only, an
+`AIManager` writing and publishing each for the `om3` backend; this
+repository keeps none.
