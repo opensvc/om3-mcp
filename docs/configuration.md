@@ -125,7 +125,8 @@ Use `--cacert /path/to/public-ca.pem` when the MCP listener uses a private CA.
 
 ## Cluster catalogue and exchange profiles
 
-Use [clusters.yaml](../deploy/examples/clusters.yaml) and, for external agents,
+Use [clusters.yaml](../deploy/examples/clusters.yaml) and, for the token
+exchange of external agents or of the reads of the collector,
 [auth.yaml](../deploy/examples/auth.yaml). Install real configuration outside
 the repository, for example at `/etc/opensvc-mcp/clusters.yaml`.
 
