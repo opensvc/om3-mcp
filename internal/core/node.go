@@ -17,16 +17,73 @@ import (
 const maxNodeStatusConfiguredPeers = 200
 
 type NodeStatus struct {
-	Provenance Provenance          `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
-	Node       string              `json:"node" jsonschema:"the exact OpenSVC node name selected from the cluster status"`
-	Membership NodeMembershipFacts `json:"membership" jsonschema:"factual cluster configuration context for the selected node and its configured peers"`
-	Status     NodeReportedStatus  `json:"status" jsonschema:"the node status last published by OpenSVC"`
-	Monitor    NodeMonitorStatus   `json:"monitor" jsonschema:"the node monitor state last published by OpenSVC"`
-	Stats      *NodeCapacityStats  `json:"stats" jsonschema:"published node capacity statistics, or null when unavailable"`
-	Policy     *NodeCapacityPolicy `json:"policy" jsonschema:"configured memory and swap availability thresholds, or null when unavailable"`
-	Config     *NodeConfigFacts    `json:"config" jsonschema:"the environment, labels and grace periods the node configuration sets, or null when unavailable"`
-	Heartbeat  *HeartbeatFacts     `json:"heartbeat" jsonschema:"bounded heartbeat facts reported by OpenSVC, or null when unavailable"`
-	Daemon     NodeDaemon          `json:"daemon" jsonschema:"the daemon process and subsystem facts the node last published"`
+	Provenance Provenance            `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
+	Node       string                `json:"node" jsonschema:"the exact OpenSVC node name selected from the cluster status"`
+	Membership NodeMembershipFacts   `json:"membership" jsonschema:"factual cluster configuration context for the selected node and its configured peers"`
+	Status     NodeReportedStatus    `json:"status" jsonschema:"the node status last published by OpenSVC"`
+	Monitor    NodeMonitorStatus     `json:"monitor" jsonschema:"the node monitor state last published by OpenSVC"`
+	Stats      *NodeCapacityStats    `json:"stats" jsonschema:"published node capacity statistics, or null when unavailable"`
+	Policy     *NodeCapacityPolicy   `json:"policy" jsonschema:"configured memory and swap availability thresholds, or null when unavailable"`
+	Config     *NodeConfigFacts      `json:"config" jsonschema:"the environment, labels and grace periods the node configuration sets, or null when unavailable"`
+	Heartbeat  *HeartbeatFacts       `json:"heartbeat" jsonschema:"bounded heartbeat facts reported by OpenSVC, or null when unavailable"`
+	Daemon     NodeDaemon            `json:"daemon" jsonschema:"the daemon process and subsystem facts the node last published"`
+	Instances  *NodeHeldInstanceList `json:"instances,omitempty" jsonschema:"with instances asked: the instances the node holds, with the scope of their object and its other nodes"`
+}
+
+// maxNodeStatusInstances bounds the instances get_node_status gives,
+// maxNodeInstancePeers the other nodes of the scope of each, and
+// maxNodeStatusPeers the other nodes of all of them: the result stays under
+// about 256 KiB whatever the size of the cluster.
+const (
+	maxNodeStatusInstances = 200
+	maxNodeInstancePeers   = 50
+	maxNodeStatusPeers     = 400
+)
+
+// NodeHeldInstanceList is the instances one node holds, as the cluster status
+// publishes them to the caller, sorted by path: those of the svc and vol
+// objects; the objects of every other kind, which run nothing, are left out.
+type NodeHeldInstanceList struct {
+	Total          int                `json:"total" jsonschema:"instances of svc and vol objects the node holds among the namespaces the caller may read, before the limit"`
+	Count          int                `json:"count" jsonschema:"instances returned"`
+	Items          []NodeHeldInstance `json:"items" jsonschema:"the instances, sorted by object path"`
+	Truncated      bool               `json:"truncated" jsonschema:"whether instances were left out after 200; list_object_instances reads the others"`
+	PeersTruncated bool               `json:"peers_truncated" jsonschema:"whether the other nodes of some instances were left out, after 50 for one instance or 400 for all"`
+}
+
+// NodeHeldInstance is one instance of the node and what the cluster status
+// tells of its object, and of the other nodes of its scope.
+type NodeHeldInstance struct {
+	Path           string                 `json:"path" jsonschema:"the object path"`
+	Kind           string                 `json:"kind" jsonschema:"the object kind: svc, which a drain shuts down, or vol, which it does not"`
+	Availability   string                 `json:"availability" jsonschema:"the availability status of the instance on this node"`
+	Overall        string                 `json:"overall" jsonschema:"the overall status of the instance on this node"`
+	Provisioned    string                 `json:"provisioned" jsonschema:"whether the instance is provisioned on this node"`
+	FrozenAt       string                 `json:"frozen_at,omitempty" jsonschema:"when the instance was frozen; absent when it is not"`
+	StoppedAt      string                 `json:"stopped_at,omitempty" jsonschema:"when the instance was stopped on purpose; absent when it was not, or with a daemon that does not report it"`
+	MonitorState   string                 `json:"monitor_state" jsonschema:"the monitor state of the instance, such as idle or start failed"`
+	GlobalExpect   string                 `json:"global_expect,omitempty" jsonschema:"the cluster-wide target of the object"`
+	LocalExpect    string                 `json:"local_expect,omitempty" jsonschema:"the local target of the instance"`
+	Orchestrate    string                 `json:"orchestrate" jsonschema:"the orchestration mode of the object: ha, start or no"`
+	Topology       string                 `json:"topology" jsonschema:"the topology of the object: failover or flex"`
+	ScopeTotal     int                    `json:"scope_total" jsonschema:"the nodes of the object scope, this node included"`
+	Peers          []NodeHeldInstancePeer `json:"peers" jsonschema:"the other nodes of the scope, sorted by name"`
+	PeersTruncated bool                   `json:"peers_truncated,omitempty" jsonschema:"whether other nodes of the scope were left out"`
+}
+
+// NodeHeldInstancePeer is another node of the scope of an object: the facts
+// the daemon reads to start the object there, the node and the instance it
+// holds.
+type NodeHeldInstancePeer struct {
+	Node                 string `json:"node" jsonschema:"the node name"`
+	Reported             bool   `json:"reported" jsonschema:"whether the node publishes a status in the cluster status"`
+	NodeFrozenAt         string `json:"node_frozen_at,omitempty" jsonschema:"when the node was frozen; absent when it is not"`
+	NodeMonitorState     string `json:"node_monitor_state,omitempty" jsonschema:"the monitor state of the node, such as idle"`
+	InstanceAvailability string `json:"instance_availability,omitempty" jsonschema:"the availability status of the instance on that node; absent when it holds none"`
+	InstanceProvisioned  string `json:"instance_provisioned,omitempty" jsonschema:"whether the instance is provisioned on that node"`
+	InstanceFrozenAt     string `json:"instance_frozen_at,omitempty" jsonschema:"when the instance on that node was frozen; absent when it is not"`
+	InstanceStoppedAt    string `json:"instance_stopped_at,omitempty" jsonschema:"when the instance on that node was stopped on purpose; absent when it was not"`
+	InstanceMonitorState string `json:"instance_monitor_state,omitempty" jsonschema:"the monitor state of the instance on that node, such as idle or start failed"`
 }
 
 // NodeConfigFacts are node configuration values the node publishes in the
@@ -138,6 +195,12 @@ type daemonNodeLogEnvelope struct {
 }
 
 func (s *Service) GetNodeStatus(ctx context.Context, nodeName string) (NodeStatus, error) {
+	return s.ReadNodeStatus(ctx, nodeName, false)
+}
+
+// ReadNodeStatus returns the status of one node, and with instances the
+// instances it holds, from the same cluster status.
+func (s *Service) ReadNodeStatus(ctx context.Context, nodeName string, instances bool) (NodeStatus, error) {
 	if err := validateNodeTarget(nodeName); err != nil {
 		return NodeStatus{}, err
 	}
@@ -194,9 +257,129 @@ func (s *Service) GetNodeStatus(ctx context.Context, nodeName string) (NodeStatu
 		}
 		result.Config = nodeConfigFacts(*node.Config)
 	}
+	if instances {
+		result.Instances = nodeInstances(clusterStatus, nodeName)
+	}
 	result.Provenance = s.newProvenance()
 	result.Provenance.ServedBy = servedBy(clusterStatus)
 	return result, nil
+}
+
+// nodeInstances lists the instances of svc and vol objects the node
+// publishes, with what the cluster status tells of their object and of the
+// other nodes of its scope. The object record gives the orchestration, the
+// topology and the scope, the instance configuration each one the record
+// lacks. Facts only: whether an object can run elsewhere is left to the
+// reader.
+func nodeInstances(status clusterStatusResponse, nodeName string) *NodeHeldInstanceList {
+	held := status.Cluster.Node[nodeName].Instance
+	kinds := make(map[string]string, len(held))
+	paths := make([]string, 0, len(held))
+	for path := range held {
+		reference, err := parseClusterObjectReference(path)
+		if err != nil || !slices.Contains(instanceActionKinds, reference.Kind) {
+			continue
+		}
+		kinds[path] = reference.Kind
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	end := min(len(paths), maxNodeStatusInstances)
+	list := &NodeHeldInstanceList{Total: len(paths), Items: make([]NodeHeldInstance, 0, end), Truncated: end < len(paths)}
+	budget := maxNodeStatusPeers
+	for _, path := range paths[:end] {
+		instance := held[path]
+		item := NodeHeldInstance{Path: path, Kind: kinds[path], Peers: []NodeHeldInstancePeer{}}
+		if instance.Status != nil {
+			item.Availability = instance.Status.Availability
+			item.Overall = instance.Status.Overall
+			item.Provisioned = instance.Status.Provisioned
+			item.FrozenAt = setTimeOrEmpty(instance.Status.FrozenAt)
+			item.StoppedAt = setTimeOrEmpty(instance.Status.StoppedAt)
+		}
+		if instance.Monitor != nil {
+			item.MonitorState = instance.Monitor.State
+			item.GlobalExpect = instance.Monitor.GlobalExpect
+			item.LocalExpect = instance.Monitor.LocalExpect
+		}
+		var scope []string
+		if object, ok := status.Cluster.Object[path]; ok {
+			item.Orchestrate, item.Topology, scope = object.Orchestrate, object.Topology, object.Scope
+		}
+		if instance.Config != nil {
+			if item.Orchestrate == "" {
+				item.Orchestrate = instance.Config.Orchestrate
+			}
+			if item.Topology == "" {
+				item.Topology = instance.Config.Topology
+			}
+			if len(scope) == 0 {
+				scope = instance.Config.Scope
+			}
+		}
+		var others []string
+		item.ScopeTotal, others = scopeNodes(scope, nodeName)
+		limit := min(len(others), maxNodeInstancePeers, budget)
+		item.Peers = nodeInstancePeers(status, path, others[:limit])
+		item.PeersTruncated = limit < len(others)
+		list.PeersTruncated = list.PeersTruncated || item.PeersTruncated
+		budget -= limit
+		list.Items = append(list.Items, item)
+	}
+	list.Count = len(list.Items)
+	return list
+}
+
+// scopeNodes counts the distinct nodes of a scope, and returns those other
+// than the node, sorted.
+func scopeNodes(scope []string, nodeName string) (int, []string) {
+	names := make(map[string]struct{}, len(scope))
+	for _, name := range scope {
+		if name != "" {
+			names[name] = struct{}{}
+		}
+	}
+	total := len(names)
+	delete(names, nodeName)
+	return total, sortedSetKeys(names)
+}
+
+// nodeInstancePeers gives, for other nodes of the scope of an object, the
+// facts the daemon reads to start it there: whether the node reports and is
+// frozen, its monitor state, and the instance it holds, its availability,
+// provisioning, freeze, stop on purpose and monitor state.
+func nodeInstancePeers(status clusterStatusResponse, path string, names []string) []NodeHeldInstancePeer {
+	peers := make([]NodeHeldInstancePeer, 0, len(names))
+	for _, name := range names {
+		peer := NodeHeldInstancePeer{Node: name}
+		if node, reported := status.Cluster.Node[name]; reported {
+			peer.Reported = true
+			peer.NodeFrozenAt = setTimeOrEmpty(node.Status.FrozenAt)
+			peer.NodeMonitorState = node.Monitor.State
+			if instance, ok := node.Instance[path]; ok {
+				if instance.Status != nil {
+					peer.InstanceAvailability = instance.Status.Availability
+					peer.InstanceProvisioned = instance.Status.Provisioned
+					peer.InstanceFrozenAt = setTimeOrEmpty(instance.Status.FrozenAt)
+					peer.InstanceStoppedAt = setTimeOrEmpty(instance.Status.StoppedAt)
+				}
+				if instance.Monitor != nil {
+					peer.InstanceMonitorState = instance.Monitor.State
+				}
+			}
+		}
+		peers = append(peers, peer)
+	}
+	return peers
+}
+
+// setTimeOrEmpty keeps a daemon time that is set, and gives an empty string
+// for the zero time the daemon publishes when it is not.
+func setTimeOrEmpty(value string) string {
+	if !isSetTime(value) {
+		return ""
+	}
+	return value
 }
 
 func nodeMembershipFacts(nodeName string, configuredNodes []string) NodeMembershipFacts {

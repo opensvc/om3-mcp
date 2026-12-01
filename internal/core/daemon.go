@@ -340,15 +340,29 @@ type clusterStatusResponse struct {
 				UpdatedAt             string `json:"updated_at"`
 			} `json:"monitor"`
 			Daemon clusterNodeDaemon `json:"daemon"`
-			// Instance holds the instances of the node by object path; only
-			// their monitor is read.
+			// Instance holds the instances of the node by object path: their
+			// monitor, and the status and configuration get_node_status gives
+			// with instances.
 			Instance map[string]struct {
 				Monitor *struct {
 					State          string `json:"state"`
 					StateUpdatedAt string `json:"state_updated_at"`
 					StateReason    string `json:"state_reason"`
 					GlobalExpect   string `json:"global_expect"`
+					LocalExpect    string `json:"local_expect"`
 				} `json:"monitor"`
+				Status *struct {
+					Availability string `json:"avail"`
+					Overall      string `json:"overall"`
+					Provisioned  string `json:"provisioned"`
+					FrozenAt     string `json:"frozen_at"`
+					StoppedAt    string `json:"stopped_at"`
+				} `json:"status"`
+				Config *struct {
+					Scope       []string `json:"scope"`
+					Orchestrate string   `json:"orchestrate"`
+					Topology    string   `json:"topology"`
+				} `json:"config"`
 			} `json:"instance"`
 		} `json:"node"`
 		Object map[string]struct {

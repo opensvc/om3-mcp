@@ -28,7 +28,8 @@ type ListNodeLocksOutput = core.NodeLockList
 type GetNodeDRBDConfigOutput = core.NodeDRBDConfig
 
 type GetNodeStatusInput struct {
-	Node string `json:"node" jsonschema:"required exact OpenSVC node name; no wildcard, selector or underscore alias"`
+	Node      string `json:"node" jsonschema:"required exact OpenSVC node name; no wildcard, selector or underscore alias"`
+	Instances bool   `json:"instances,omitempty" jsonschema:"optional; true adds the instances of svc and vol objects the node holds, at most 200, with their status, monitor and frozen or stopped times, the orchestration, topology and scope size of their object, and for each other node of the scope the facts the daemon reads to start the object there"`
 }
 
 type GetNodeStatusOutput = core.NodeStatus
@@ -233,13 +234,14 @@ func RegisterNodeTools(registrar *Registrar, service *core.Service) error {
 	if err := addTool(
 		registrar,
 		&mcp.Tool{
-			Name:        "get_node_status",
-			Title:       "Get node status",
-			Description: "Read the last-known OpenSVC status, membership context, monitor state, capacity statistics, overload thresholds, environment and labels matched by object node selectors, daemon grace periods, bounded heartbeat facts, and daemon process and subsystem states (listener, DNS, collector, scheduler, instance-monitor runner, daemon data) for one exact node. Preserves exact stream, alert, peer, and timestamp values without an MCP health or freshness verdict. Uses the cluster status cache; it does not probe the node or refresh drivers. provenance.served_by names the node whose daemon answered, which may differ from the node described.",
+			Name:  "get_node_status",
+			Title: "Get node status",
+			Description: "Read the last-known OpenSVC status, membership context, monitor state, capacity statistics, overload thresholds, environment and labels matched by object node selectors, daemon grace periods, bounded heartbeat facts, and daemon process and subsystem states (listener, DNS, collector, scheduler, instance-monitor runner, daemon data) for one exact node. Preserves exact stream, alert, peer, and timestamp values without an MCP health or freshness verdict. Uses the cluster status cache; it does not probe the node or refresh drivers. provenance.served_by names the node whose daemon answered, which may differ from the node described. " +
+				"With instances, it adds the instances of svc and vol objects the node holds, a drain shutting down the svc ones only, and for each the other nodes of its scope with the facts the daemon reads to start the object there: whether the node reports and is frozen, and the availability, provisioning, freeze, stop on purpose and monitor state of the instance it holds. All from the same cluster status, filtered by the namespaces the caller may read: before a drain or a reboot of the node, one call rather than one list_object_instances per object. It gives facts, no verdict.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetNodeStatusInput) (*mcp.CallToolResult, GetNodeStatusOutput, error) {
-			status, err := service.GetNodeStatus(ctx, input.Node)
+			status, err := service.ReadNodeStatus(ctx, input.Node, input.Instances)
 			if err != nil {
 				return nil, GetNodeStatusOutput{}, err
 			}

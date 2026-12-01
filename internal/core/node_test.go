@@ -137,3 +137,217 @@ func TestGetNodeStatusRejectsUnknownAndMissingNodes(t *testing.T) {
 		}
 	}
 }
+
+// nodeInstancesPayload holds node-a with its instances: test/svc/ha, whose
+// other nodes are node-b, frozen and holding it up, node-c, holding it start
+// failed, not provisioned and stopped on purpose, and node-d, which publishes
+// no status; test/svc/alone, of a scope of node-a only, stopped on purpose;
+// test/svc/flex, whose object record lacks the scope and the topology, which
+// the instance configuration gives; foo, a service of the root namespace, and
+// test/vol/data, a volume. A secret, a user, a cfg, a namespace configuration
+// and the cluster, which run nothing, are left out, and so is the instance of
+// node-b node-a does not hold.
+const nodeInstancesPayload = `{
+	"cluster": {
+		"config": {"nodes": ["node-a", "node-b", "node-c", "node-d"]},
+		"node": {
+			"node-a": {
+				"status": {"agent": "v3.0.0", "frozen_at": "0001-01-01T00:00:00Z"},
+				"monitor": {"state": "idle"},
+				"instance": {
+					"test/svc/ha": {
+						"status": {"avail": "stdby up", "overall": "stdby up", "provisioned": "true", "frozen_at": "0001-01-01T00:00:00Z", "stopped_at": "0001-01-01T00:00:00Z"},
+						"monitor": {"state": "idle", "global_expect": "placed", "local_expect": "started"},
+						"config": {"scope": ["node-a", "node-b", "node-c", "node-d"], "orchestrate": "no", "topology": "flex"}
+					},
+					"test/svc/alone": {
+						"status": {"avail": "down", "overall": "down", "provisioned": "true", "stopped_at": "2026-11-25T12:50:20Z"},
+						"monitor": {"state": "idle", "global_expect": "none", "local_expect": "none"},
+						"config": {"scope": ["node-a"], "orchestrate": "ha", "topology": "failover"}
+					},
+					"test/svc/flex": {
+						"status": {"avail": "up", "overall": "up", "provisioned": "true"},
+						"monitor": {"state": "idle"},
+						"config": {"scope": ["node-a", "node-b"], "orchestrate": "start", "topology": "flex"}
+					},
+					"foo": {"status": {"avail": "up", "overall": "up"}, "config": {"scope": ["node-a"]}},
+					"test/vol/data": {"status": {"avail": "up", "overall": "up"}, "config": {"scope": ["node-a"]}},
+					"test/sec/keys": {"status": {"avail": "n/a", "overall": "n/a"}},
+					"test/usr/alice": {"status": {"avail": "n/a", "overall": "n/a"}},
+					"test/cfg/settings": {"status": {"avail": "n/a", "overall": "n/a"}},
+					"test/": {"status": {"avail": "n/a", "overall": "n/a"}},
+					"/": {"status": {"avail": "n/a", "overall": "n/a"}},
+					"cluster": {"status": {"avail": "n/a", "overall": "n/a"}}
+				}
+			},
+			"node-b": {
+				"status": {"agent": "v3.0.0", "frozen_at": "2026-12-01T09:00:00Z"},
+				"monitor": {"state": "idle"},
+				"instance": {
+					"test/svc/ha": {"status": {"avail": "up", "overall": "up", "provisioned": "true", "frozen_at": "0001-01-01T00:00:00Z"}, "monitor": {"state": "idle"}},
+					"test/svc/other": {"status": {"avail": "up", "overall": "up"}}
+				}
+			},
+			"node-c": {
+				"status": {"agent": "v3.0.0"},
+				"monitor": {"state": "idle"},
+				"instance": {
+					"test/svc/ha": {"status": {"avail": "down", "overall": "down", "provisioned": "false", "stopped_at": "2026-11-30T08:00:00Z"}, "monitor": {"state": "start failed"}}
+				}
+			}
+		},
+		"object": {
+			"test/svc/ha": {"avail": "up", "orchestrate": "ha", "topology": "failover", "scope": ["node-a", "node-b", "node-c", "node-d"]},
+			"test/svc/alone": {"avail": "down", "orchestrate": "ha", "topology": "failover", "scope": ["node-a"]},
+			"test/svc/flex": {"avail": "up", "orchestrate": "start"}
+		}
+	}
+}`
+
+func TestGetNodeStatusLeavesInstancesOut(t *testing.T) {
+	service := New(&fakeJSONGetter{t: t, payload: nodeInstancesPayload})
+	status, err := service.GetNodeStatus(context.Background(), "node-a")
+	if err != nil {
+		t.Fatalf("get node status: %v", err)
+	}
+	if status.Instances != nil {
+		t.Errorf("instances = %+v, want none unless asked", status.Instances)
+	}
+	encoded, err := json.Marshal(status)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(encoded), `"instances"`) {
+		t.Errorf("the output holds instances unasked: %s", encoded)
+	}
+}
+
+func TestReadNodeStatusGivesItsInstancesAndTheirPeers(t *testing.T) {
+	service := New(&fakeJSONGetter{t: t, payload: nodeInstancesPayload})
+	status, err := service.ReadNodeStatus(context.Background(), "node-a", true)
+	if err != nil {
+		t.Fatalf("read node status: %v", err)
+	}
+	list := status.Instances
+	if list == nil || list.Total != 5 || list.Count != 5 || list.Truncated || list.PeersTruncated {
+		t.Fatalf("instances = %+v", list)
+	}
+	items := map[string]NodeHeldInstance{}
+	var paths []string
+	for _, item := range list.Items {
+		items[item.Path] = item
+		paths = append(paths, item.Path)
+	}
+	if strings.Join(paths, " ") != "foo test/svc/alone test/svc/flex test/svc/ha test/vol/data" {
+		t.Errorf("paths = %v, want the svc and vol sorted, every other kind and node-b's own left out", paths)
+	}
+	if items["foo"].Kind != "svc" || items["test/vol/data"].Kind != "vol" || items["test/svc/ha"].Kind != "svc" {
+		t.Errorf("kinds: foo %q, data %q, ha %q", items["foo"].Kind, items["test/vol/data"].Kind, items["test/svc/ha"].Kind)
+	}
+
+	alone := items["test/svc/alone"]
+	if alone.Availability != "down" || alone.StoppedAt != "2026-11-25T12:50:20Z" || alone.FrozenAt != "" ||
+		alone.Orchestrate != "ha" || alone.ScopeTotal != 1 || len(alone.Peers) != 0 || alone.PeersTruncated {
+		t.Errorf("alone = %+v, want stopped on purpose, no other node", alone)
+	}
+
+	// The object record wins over the instance configuration, field by field.
+	flex := items["test/svc/flex"]
+	if flex.Orchestrate != "start" || flex.Topology != "flex" || flex.ScopeTotal != 2 || len(flex.Peers) != 1 || flex.Peers[0].Node != "node-b" {
+		t.Errorf("flex = %+v, want the topology and the scope the record lacks taken from the instance configuration", flex)
+	}
+
+	ha := items["test/svc/ha"]
+	if ha.Orchestrate != "ha" || ha.Topology != "failover" || ha.ScopeTotal != 4 {
+		t.Errorf("ha = %+v, want the object record before the instance configuration", ha)
+	}
+	if ha.Availability != "stdby up" || ha.FrozenAt != "" || ha.StoppedAt != "" || ha.MonitorState != "idle" ||
+		ha.GlobalExpect != "placed" || ha.LocalExpect != "started" || len(ha.Peers) != 3 {
+		t.Fatalf("ha = %+v, want the zero times empty and the targets kept", ha)
+	}
+	want := []NodeHeldInstancePeer{
+		{Node: "node-b", Reported: true, NodeFrozenAt: "2026-12-01T09:00:00Z", NodeMonitorState: "idle",
+			InstanceAvailability: "up", InstanceProvisioned: "true", InstanceMonitorState: "idle"},
+		{Node: "node-c", Reported: true, NodeMonitorState: "idle",
+			InstanceAvailability: "down", InstanceProvisioned: "false", InstanceStoppedAt: "2026-11-30T08:00:00Z", InstanceMonitorState: "start failed"},
+		{Node: "node-d"},
+	}
+	for i, peer := range ha.Peers {
+		if peer != want[i] {
+			t.Errorf("peer %d = %+v, want %+v", i, peer, want[i])
+		}
+	}
+}
+
+// nodeInstancesFleet is a cluster of nodes node-000.. whose node-000 holds
+// count services, each of a scope of every node.
+func nodeInstancesFleet(count, nodes int) string {
+	var names []string
+	for i := range nodes {
+		names = append(names, fmt.Sprintf(`"node-%03d-%s"`, i, strings.Repeat("x", 12)))
+	}
+	scope := strings.Join(names, ",")
+	var instances, peerInstances []string
+	for i := range count {
+		path := fmt.Sprintf("namespace-%03d/svc/service-%03d", i, i)
+		instances = append(instances, fmt.Sprintf(`%q: {"status": {"avail": "up", "overall": "up", "provisioned": "true", "frozen_at": "2026-12-01T09:00:00Z", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed", "global_expect": "placed", "local_expect": "started"}, "config": {"scope": [%s], "orchestrate": "ha", "topology": "failover"}}`, path, scope))
+		peerInstances = append(peerInstances, fmt.Sprintf(`%q: {"status": {"avail": "stdby down", "overall": "stdby down", "provisioned": "mixed", "frozen_at": "2026-12-01T09:00:00Z", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed"}}`, path))
+	}
+	var nodeEntries []string
+	for i, name := range names {
+		held := strings.Join(peerInstances, ",")
+		if i == 0 {
+			held = strings.Join(instances, ",")
+		}
+		nodeEntries = append(nodeEntries, fmt.Sprintf(`%s: {"status": {"agent": "v3", "frozen_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "maintenance"}, "instance": {%s}}`, name, held))
+	}
+	return `{"cluster": {"config": {"nodes": [` + scope + `]}, "node": {` + strings.Join(nodeEntries, ",") + `}}}`
+}
+
+func TestReadNodeStatusBoundsItsInstances(t *testing.T) {
+	service := New(&fakeJSONGetter{t: t, payload: nodeInstancesFleet(maxNodeStatusInstances+5, 2)})
+	status, err := service.ReadNodeStatus(context.Background(), "node-000-xxxxxxxxxxxx", true)
+	if err != nil {
+		t.Fatalf("read node status: %v", err)
+	}
+	list := status.Instances
+	if list.Total != maxNodeStatusInstances+5 || list.Count != maxNodeStatusInstances || !list.Truncated ||
+		list.Items[0].Path != "namespace-000/svc/service-000" || list.Items[maxNodeStatusInstances-1].Path != "namespace-199/svc/service-199" {
+		t.Errorf("total %d count %d truncated %v first %q last %q", list.Total, list.Count, list.Truncated,
+			list.Items[0].Path, list.Items[len(list.Items)-1].Path)
+	}
+}
+
+func TestReadNodeStatusBoundsThePeersOfOneInstance(t *testing.T) {
+	service := New(&fakeJSONGetter{t: t, payload: nodeInstancesFleet(1, maxNodeInstancePeers+6)})
+	status, err := service.ReadNodeStatus(context.Background(), "node-000-xxxxxxxxxxxx", true)
+	if err != nil {
+		t.Fatalf("read node status: %v", err)
+	}
+	item := status.Instances.Items[0]
+	if item.ScopeTotal != maxNodeInstancePeers+6 || len(item.Peers) != maxNodeInstancePeers || !item.PeersTruncated || !status.Instances.PeersTruncated {
+		t.Errorf("scope total %d, peers %d, truncated %v / %v", item.ScopeTotal, len(item.Peers), item.PeersTruncated, status.Instances.PeersTruncated)
+	}
+}
+
+// The worst case, 200 instances of a scope of 60 nodes, every field set: the
+// budget of the peers keeps the result small for the agent.
+func TestReadNodeStatusBoundsItsSize(t *testing.T) {
+	service := New(&fakeJSONGetter{t: t, payload: nodeInstancesFleet(maxNodeStatusInstances, 60)})
+	status, err := service.ReadNodeStatus(context.Background(), "node-000-xxxxxxxxxxxx", true)
+	if err != nil {
+		t.Fatalf("read node status: %v", err)
+	}
+	peers := 0
+	for _, item := range status.Instances.Items {
+		peers += len(item.Peers)
+	}
+	encoded, err := json.Marshal(status)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if peers != maxNodeStatusPeers || !status.Instances.PeersTruncated || len(encoded) > 256*1024 {
+		t.Errorf("peers %d (want %d), truncated %v, %d bytes (want at most 256 KiB)", peers, maxNodeStatusPeers, status.Instances.PeersTruncated, len(encoded))
+	}
+	t.Logf("worst case: %d bytes", len(encoded))
+}
