@@ -82,7 +82,7 @@ var toolKeywords = map[string][]string{
 	"get_node_drbd_config":           {"drbd", "drbd resource", ".res file", "replication config", "drbd.d"},
 	"get_node_logs":                  {"journal", "journalctl", "daemon log", "node log", "errors", "session id"},
 	"get_node_san_topology":          {"san", "fibre channel", "iscsi", "hba", "initiator", "target", "multipath", "storage paths"},
-	"get_node_status":                {"node health", "node details", "load", "memory", "labels", "node state"},
+	"get_node_status":                {"node health", "node details", "load", "memory", "labels", "node state", "instances on node", "drain impact", "node maintenance"},
 	"get_object_config":              {"service configuration", "object definition", "object keywords", "service config", "cluster config", "cluster keyword"},
 	"get_object_data_key":            {"read config file", "configmap value", "cfg key value", "show key"},
 	"get_object_status":              {"service status", "is it up", "placement", "where it runs", "object health"},

@@ -138,8 +138,8 @@ The request has no query parameters. The MCP selects the exact `node` key from
 `cluster.node` after the daemon returns its last-known cluster view. The call
 does not contact the selected node directly or run status drivers. The endpoint
 accepts a global `guest` or higher grant; the OpenSVC JWT and the daemon's
-authorization remain authoritative. The result excludes other nodes, objects,
-hooks, keys, and other node configuration fields.
+authorization remain authoritative. Without `instances`, the result excludes
+other nodes, objects, hooks, keys, and other node configuration fields.
 
 `provenance.served_by` is the node whose daemon answered the request: the
 daemon receiving it, usually the node carrying the cluster VIP, named by the
@@ -160,7 +160,8 @@ absent from the daemon response. An unreported scalar field in `status` or
 
 `node` is required and must be one exact name of at most 255 characters.
 Leading or trailing spaces and wildcard/selector characters are rejected. No
-default node, selector, or pagination is used.
+default node, selector, or pagination is used. `instances`, optional and false
+by default, adds the instances the node holds.
 
 | Output field | Meaning |
 |---|---|
@@ -174,6 +175,36 @@ default node, selector, or pagination is used.
 | `config` | Environment, labels and three daemon periods the node configuration sets; `null` if absent |
 | `heartbeat` | Publication time, messages, secret version numbers, streams, alerts, peers, and their exact values; `null` if absent |
 | `daemon` | Daemon `pid`, `started_at`, and `subsystems`: `daemon_data`, `listener`, `dns`, `collector`, `scheduler`, `runner_imon`, each with its exact state and timestamps, or `null` if absent; a subsystem is named by its key, the `id` the daemon reports, which repeats it, is not returned |
+| `instances` | With `instances`: the instances the node holds, with the scope of their object and its other nodes; absent otherwise |
+
+`instances` holds `total`, `count`, `items`, `truncated` and
+`peers_truncated`: the instances the node publishes in
+`cluster.node.<node>.instance`, of the `svc` and `vol` objects only, sorted by
+path and limited to 200; the objects of every other kind run nothing and are
+left out. A drain shuts down the `svc` instances only, which `kind` tells. The
+daemon filters the cluster status by the namespaces the caller may read, as
+for `get_cluster_status`: `total` counts the instances the caller sees, not
+all those of the node. Beyond 200, `truncated` is true and
+`list_object_instances` reads the others; there is no cursor.
+
+Each item gives the instance on this node, `availability`, `overall`,
+`provisioned`, `frozen_at`, `stopped_at` (a stop on purpose, which daemons
+before about v3.0.0-rc40 do not report), `monitor_state`, `global_expect` and
+`local_expect`; its object, `orchestrate`, `topology` and `scope_total`, the
+nodes of its scope, this node included, from `cluster.object.<path>` or, for a
+field the record lacks, the configuration of the instance; and `peers`, the
+other nodes of the scope, sorted by name. For each peer, the facts the daemon
+reads to start the object there: whether the node publishes a status
+(`reported`), when it was frozen (`node_frozen_at`), its `node_monitor_state`,
+and the instance it holds, `instance_availability`, `instance_provisioned`,
+`instance_frozen_at`, `instance_stopped_at` and `instance_monitor_state`,
+absent when it holds none. The peers are limited to 50 for one instance and
+400 for all, `peers_truncated` telling those cut: the result stays under about
+256 KiB. In `instances`, a time the daemon publishes as the zero time, and an
+empty field, are left out. All of it comes from the same cluster status, with
+no request more. The MCP computes no verdict: whether an object has another
+node to run on is for the reader to tell from these facts, before a drain or a
+reboot of the node, rather than from one `list_object_instances` per object.
 
 `membership.configured_peers` contains distinct configured node names other
 than the selected node, sorted by exact name and limited to 200. It returns
