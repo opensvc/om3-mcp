@@ -1302,6 +1302,63 @@ paths:
         500:
           $ref: '#/components/responses/500'
 
+  /api/network/address:
+    get:
+      description: |
+        Return the addresses the resources of objects publish in their
+        status, by object and by resource, the instances of all the nodes
+        together: what the rules of net_rules naming an object or a
+        namespace resolve to, each object with its id and the version of
+        its configuration. An object the cluster does not have is left out,
+        and a request naming neither an object nor a namespace is answered
+        an empty list. The root and inspector grants read it.
+      operationId: GetNetworkAddress
+      tags:
+        - network
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: object
+          description: |
+            The path of an object to return the addresses of. Repeat it for
+            several objects.
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - in: query
+          name: namespace
+          description: |
+            A namespace to return the addresses of the objects of. Repeat
+            it for several namespaces.
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkAddressList'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+
   /api/network/ip:
     get:
       operationId: GetNetworkIP
@@ -1631,6 +1688,32 @@ paths:
         500:
           $ref: '#/components/responses/500'
 
+  /api/node/name/{nodename}/action/reboot:
+    post:
+      operationId: PostNodeActionReboot
+      tags:
+        - node
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      description: Reboot the node, after the reboot.pre and reboot.blocking_pre triggers. The answer is sent before the node goes down, and does not tell the reboot happened.
+      parameters:
+        - $ref: '#/components/parameters/inPathNodeName'
+        - $ref: '#/components/parameters/inQuerySessionID'
+      responses:
+        200:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeActionAccepted'
+          description: OK
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+
   /api/node/name/{nodename}/action/register:
     post:
       operationId: PostNodeActionRegister
@@ -1735,6 +1818,32 @@ paths:
         - $ref: '#/components/parameters/inQueryHBA'
         - $ref: '#/components/parameters/inQueryTarget'
         - $ref: '#/components/parameters/inQueryLUN'
+      responses:
+        200:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeActionAccepted'
+          description: OK
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+
+  /api/node/name/{nodename}/action/shutdown:
+    post:
+      operationId: PostNodeActionShutdown
+      tags:
+        - node
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      description: Power the node off. The answer is sent before the node goes down, and does not tell the shutdown happened.
+      parameters:
+        - $ref: '#/components/parameters/inPathNodeName'
+        - $ref: '#/components/parameters/inQuerySessionID'
       responses:
         200:
           content:
@@ -2818,7 +2927,7 @@ paths:
   /api/node/name/{nodename}/daemon/dns/dump:
     get:
       description: |
-        Dump the cluster DNS zone content.
+        Dump the cluster DNS zone content: the records of the cluster, and the records of the objects of the namespaces the requester holds the guest, operator or admin role on. The root and inspector roles are given every object's records.
       operationId: GetDaemonDNSDump
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
@@ -2852,6 +2961,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/EventFilter'
         - $ref: '#/components/parameters/EventReplay'
+        - $ref: '#/components/parameters/EventReplayDone'
         - $ref: '#/components/parameters/EventCache'
         - $ref: '#/components/parameters/inQuerySelectorOptional'
       responses:
@@ -2862,6 +2972,13 @@ paths:
               description: The node name of the daemon that served this response.
               schema:
                 type: string
+            OM-Replay-Done:
+              description: |
+                true when the stream sends a ReplayDone event once the replay
+                is written: with replay and replay_done set, by a daemon
+                supporting it.
+              schema:
+                type: boolean
           content:
             text/event-stream:
               schema:
@@ -3782,6 +3899,100 @@ paths:
           $ref: '#/components/responses/403'
         500:
           $ref: '#/components/responses/500'
+
+  /api/node/name/{nodename}/image/save:
+    get:
+      operationId: GetNodeImageSave
+      description: |
+        For internal use only.
+
+        Used by the prefetch of the image of a container resource to copy
+        the image from a node holding it, with no registry: the response
+        body is the archive of the image as the save of the engine writes
+        it, sent as it is made, for the load of an engine to read.
+
+        The image is the one the store of the engine holds under the
+        reference, whatever brought it there. The id of the image, what the
+        id is the digest of, and the platform of the node are in the
+        response headers, for the requester to verify what it loaded, and
+        to leave the body unread when the node is of another architecture.
+        A store that does not hold the reference is a 404.
+
+        An archive cut short, by a save failing once the response is
+        started, is one the load of an engine refuses.
+
+        The root grant is required: the images of a store are not told
+        apart by namespace.
+      parameters:
+        - $ref: '#/components/parameters/inPathNodeName'
+        - in: query
+          name: engine
+          description: the engine holding the image, as docker or podman
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: store
+          description: |
+            the store of the engine holding the image, as the driver names
+            it: the user of a rootless podman. Not set for the store of the
+            system.
+          schema:
+            type: string
+        - in: query
+          name: ref
+          description: the reference of the image, as docker.io/library/nginx:latest
+          required: true
+          schema:
+            type: string
+      responses:
+        200:
+          description: OK
+          headers:
+            OM-Image-Id:
+              description: the id of the image saved, in the store of the node
+              schema:
+                type: string
+            OM-Image-Id-Kind:
+              description: |
+                what the id of the image is the digest of in the store of
+                the node, config or manifest. Not set when the engine does
+                not tell.
+              schema:
+                type: string
+            OM-Platform:
+              description: the operating system and the architecture of the node, as linux/amd64
+              schema:
+                type: string
+            OM-Image-Grant:
+              description: |
+                the identities of the credentials the image is granted to on
+                the node, separated by a space: a requester pulling with
+                other ones does not load the archive, and pulls the image
+                with its own. Not set for an image every resource may use.
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      tags:
+        - node
+      x-internal: true
 
   /api/node/name/{nodename}/instance/path/{namespace}/{kind}/{name}:
     get:
@@ -6068,6 +6279,10 @@ paths:
         The series of the subsets and the resources of an object, the subset and
         resource scopes, are reported for the objects named by the path
         parameters only.
+
+        The cgroups are read in the unified hierarchy only: a node of the
+        cgroup v1 hierarchy, or a hybrid one, is not supported and reports no
+        series.
       operationId: GetNodeMetricsPG
       tags:
         - node
@@ -8050,6 +8265,8 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         500:
           $ref: '#/components/responses/500'
     patch:
@@ -8136,7 +8353,7 @@ paths:
         403:
           $ref: '#/components/responses/403'
         404:
-          $ref: '#/components/responses/403'
+          $ref: '#/components/responses/404'
         500:
           $ref: '#/components/responses/500'
 
@@ -10536,6 +10753,8 @@ components:
         csum:
           description: the checksum of the configuration file
           type: string
+        datastore:
+          $ref: '#/components/schemas/DataStoreConfig'
         drp:
           type: boolean
         env:
@@ -10583,6 +10802,8 @@ components:
         provision_disabled:
           description: provision=false, the resources being the sysadmin's to make
           type: boolean
+        registry:
+          $ref: '#/components/schemas/RegistryConfig'
         resources:
           type: object
           additionalProperties:
@@ -10612,6 +10833,8 @@ components:
           description: how long a start may take, in nanoseconds
           type: integer
           format: int64
+        store:
+          $ref: '#/components/schemas/StoreConfig'
         stonith:
           type: boolean
         subsets:
@@ -11186,6 +11409,7 @@ components:
         - uses
         - excludes
         - requires
+        - requiresUnless
         - when
       properties:
         id:
@@ -11211,6 +11435,15 @@ components:
             The options of the keywords a section following the strategy sets
             too, as the dev of a static address: the validation refuses the
             section missing one. They may be of another group.
+          items:
+            type: string
+        requiresUnless:
+          type: array
+          description: >
+            The options of the keywords saying what the required ones would,
+            as the network of an address says the dev it is plumbed on: a
+            section setting one of them misses no required keyword. Empty
+            when the required keywords are required whatever else is set.
           items:
             type: string
         when:
@@ -11463,6 +11696,100 @@ components:
       type: array
       items:
         $ref: '#/components/schemas/NetworkIP'
+
+    NetworkAddress:
+      type: object
+      description: |
+        The addresses the resources of an object publish, the instances of
+        all the nodes together.
+      required:
+        - path
+        - resources
+      properties:
+        path:
+          type: string
+          description: the path of the object
+        object_id:
+          type: string
+          description: |
+            The id of the object publishing the addresses under the path,
+            absent when its configuration tells none, or is not known.
+        version:
+          type: string
+          format: date-time
+          description: |
+            The modification time of the configuration of the object, the
+            newest of the instances publishing an address, or of all its
+            instances when none does, absent when no configuration is
+            known. With the id, it says which object published the
+            addresses, for the record of a delete of the path to be told
+            from the one of the object created again under it. A daemon
+            knowing neither field answers without them.
+        holders:
+          type: array
+          description: |
+            The objects publishing the addresses, each with the addresses
+            it publishes: a path names two objects while a node still
+            tells its instance of the object deleted beside the object
+            created again under it, each publishing its own addresses. An
+            address no holder lists is one no configuration of the
+            instances publishing it is known of. A daemon not knowing the
+            field answers without it, and every address is then taken as
+            one of the object object_id and version tell.
+          items:
+            $ref: '#/components/schemas/NetworkAddressHolder'
+        resources:
+          type: object
+          description: |
+            The addresses by resource id. A resource publishing none has
+            an empty list.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+
+    NetworkAddressHolder:
+      type: object
+      description: |
+        An object publishing addresses under a path, as the configuration
+        of the instances publishing them tells it.
+      required:
+        - addresses
+      properties:
+        object_id:
+          type: string
+          description: |
+            The id of the object, absent when its configuration tells
+            none.
+        version:
+          type: string
+          format: date-time
+          description: |
+            The modification time of the configuration of the object, the
+            newest of the instances publishing the addresses.
+        addresses:
+          type: array
+          description: The addresses the object publishes, sorted.
+          items:
+            type: string
+
+    NetworkAddressItems:
+      type: array
+      items:
+        $ref: '#/components/schemas/NetworkAddress'
+
+    NetworkAddressList:
+      type: object
+      required:
+        - items
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - NetworkAddressList
+        items:
+          $ref: '#/components/schemas/NetworkAddressItems'
 
     NetworkIPList:
       type: object
@@ -11745,6 +12072,17 @@ components:
         prkey:
           type: string
           x-go-name: PRKey
+        oci:
+          description: |
+            the engine the oci container and task resources of the node run
+            with, podman or docker
+          type: string
+          x-go-name: OCI
+        image_prefetch:
+          description: |
+            the node pulls the images of its container resources ahead of a
+            failover, when their image_prefetch keyword does not say
+          type: boolean
         issues:
           type: array
           description: |
@@ -12067,6 +12405,83 @@ components:
         - $ref: '#/components/schemas/ObjectUsr'
         - $ref: '#/components/schemas/ObjectVol'
         - $ref: '#/components/schemas/ObjectVolConfig'
+        - $ref: '#/components/schemas/ObjectDataStore'
+        - $ref: '#/components/schemas/ObjectRegistry'
+        - $ref: '#/components/schemas/ObjectStore'
+
+    ObjectDataStore:
+      type: object
+      description: |
+        What the objects holding keys have in common, a cfg, a sec, a usr, a
+        registry or a store: their keys counted and their size as stored,
+        never their names nor their values, and the namespaces they share
+        with.
+      properties:
+        datastore:
+          $ref: '#/components/schemas/DataStoreConfig'
+
+    DataStoreConfig:
+      type: object
+      description: |
+        The keys of an object holding keys counted, their size as stored, and
+        the namespaces it shares with.
+      required:
+        - keys
+        - size
+      properties:
+        keys:
+          type: integer
+          example: 3
+        size:
+          type: integer
+          format: int64
+          example: 4096
+        share:
+          type: array
+          items:
+            type: string
+          example: ["ns1", "ns2"]
+
+    ObjectRegistry:
+      type: object
+      description: What a registry is, the server its pulls log in to, and as whom.
+      properties:
+        registry:
+          $ref: '#/components/schemas/RegistryConfig'
+
+    RegistryConfig:
+      type: object
+      description: The server the pulls through a registry log in to, and as whom.
+      required:
+        - server
+      properties:
+        server:
+          type: string
+          example: "registry.example.com:5000"
+        username:
+          type: string
+          example: "puller"
+
+    ObjectStore:
+      type: object
+      description: What a store is, the tool keeping the backups, and where.
+      properties:
+        store:
+          $ref: '#/components/schemas/StoreConfig'
+
+    StoreConfig:
+      type: object
+      description: The tool a store keeps the backups with, and where.
+      required:
+        - type
+        - url
+      properties:
+        type:
+          type: string
+          example: "plakar"
+        url:
+          type: string
+          example: "sftp://backup@sftp.example/srv/plakar"
 
     ObjectFrozen:
       type: string
@@ -12164,6 +12579,13 @@ components:
           type: integer
           format: int64
           example: 10737418240
+        used:
+          type: integer
+          format: int64
+          description: |
+            what the volume holds, the most an instance measured, absent
+            when no instance measured it
+          example: 1073741824
       required:
         - pool
         - size
@@ -13084,6 +13506,8 @@ components:
           type: boolean
         is_standby:
           type: boolean
+        pull:
+          $ref: '#/components/schemas/ResourcePull'
         restart:
           type: integer
         restart_delay:
@@ -13097,6 +13521,41 @@ components:
           type: array
           items:
             type: string
+
+    ResourcePull:
+      x-go-type: resource.Pull
+      x-go-type-import:
+        path: github.com/opensvc/om3/v3/core/resource
+      description: |
+        the image the node publishing the configuration prefetches for the
+        resource, ahead of a failover: none for a resource with no image,
+        disabled, or whose prefetch is disabled
+      type: object
+      required:
+        - engine
+        - image
+      properties:
+        creds:
+          description: |
+            the identity of the credentials the pull logs in the registry
+            with, as the path of a secret, none for the ones of the node
+          type: string
+        engine:
+          description: the engine holding the image, as docker or podman
+          type: string
+        image:
+          description: |
+            the image reference, normalized as docker reads it, as
+            docker.io/library/nginx:latest, except a podman image named
+            with no registry, kept as written with its tag, as nginx:latest,
+            for podman to resolve it
+          type: string
+        store:
+          description: |
+            the store of the engine the image is pulled to, as the driver
+            names it, none for the one of the system: the user of a rootless
+            podman container
+          type: string
 
     ResourceFile:
       type: object
@@ -13439,6 +13898,7 @@ components:
         - prioritizer
         - root
         - scraper
+        - secreader
         - squatter
 
     RunningInfo:
@@ -13743,7 +14203,7 @@ components:
     StoreItem:
       type: object
       required:
-        - ref
+        - store
         - type
         - url
         - share
@@ -13755,9 +14215,9 @@ components:
           description: The stats of the directory of each node, by node name, for a store keeping its runs in a directory of each node.
           additionalProperties:
             $ref: '#/components/schemas/StoreStats'
-        ref:
+        store:
           type: string
-          description: The reference to the store, as a store keyword names it.
+          description: The reference to the store, as the store keyword of a sync.store resource and the store parameter of the store snapshot requests name it.
         type:
           type: string
         url:
@@ -14176,6 +14636,19 @@ components:
       description: |
         replay the compacted event history that creates the current cluster dataset.
         filtering and selectors are applied to the compacted event history.
+      schema:
+        type: boolean
+        default: false
+
+    EventReplayDone:
+      name: replay_done
+      in: query
+      description: |
+        with replay, send a ReplayDone event once the replay is written,
+        before the live events, so a client keeping the cluster dataset knows
+        it is complete. The event is in the event id sequence, counts toward
+        the limit, and carries the count of the events replayed. The
+        OM-Replay-Done response header tells the event will be sent.
       schema:
         type: boolean
         default: false
