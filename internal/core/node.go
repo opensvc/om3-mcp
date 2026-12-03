@@ -60,6 +60,7 @@ type NodeHeldInstance struct {
 	Overall        string                 `json:"overall" jsonschema:"the overall status of the instance on this node"`
 	Provisioned    string                 `json:"provisioned" jsonschema:"whether the instance is provisioned on this node"`
 	FrozenAt       string                 `json:"frozen_at,omitempty" jsonschema:"when the instance was frozen; absent when it is not"`
+	FrozenScope    string                 `json:"frozen_scope,omitempty" jsonschema:"what froze a frozen instance: object for a freeze of the object, instance for a freeze of this instance alone, or one frozen before the freeze of the object; absent when not frozen, or with a daemon that does not report it"`
 	StoppedAt      string                 `json:"stopped_at,omitempty" jsonschema:"when the instance was stopped on purpose; absent when it was not, or with a daemon that does not report it"`
 	MonitorState   string                 `json:"monitor_state" jsonschema:"the monitor state of the instance, such as idle or start failed"`
 	GlobalExpect   string                 `json:"global_expect,omitempty" jsonschema:"the cluster-wide target of the object"`
@@ -78,10 +79,12 @@ type NodeHeldInstancePeer struct {
 	Node                 string `json:"node" jsonschema:"the node name"`
 	Reported             bool   `json:"reported" jsonschema:"whether the node publishes a status in the cluster status"`
 	NodeFrozenAt         string `json:"node_frozen_at,omitempty" jsonschema:"when the node was frozen; absent when it is not"`
+	NodeFrozenScope      string `json:"node_frozen_scope,omitempty" jsonschema:"what froze a frozen node: cluster for a freeze of the cluster, node for a freeze of this node alone, or one frozen before the freeze of the cluster; absent when not frozen, or with a daemon that does not report it"`
 	NodeMonitorState     string `json:"node_monitor_state,omitempty" jsonschema:"the monitor state of the node, such as idle"`
 	InstanceAvailability string `json:"instance_availability,omitempty" jsonschema:"the availability status of the instance on that node; absent when it holds none"`
 	InstanceProvisioned  string `json:"instance_provisioned,omitempty" jsonschema:"whether the instance is provisioned on that node"`
 	InstanceFrozenAt     string `json:"instance_frozen_at,omitempty" jsonschema:"when the instance on that node was frozen; absent when it is not"`
+	InstanceFrozenScope  string `json:"instance_frozen_scope,omitempty" jsonschema:"what froze a frozen instance: object for a freeze of the object, instance for a freeze of this instance alone, or one frozen before the freeze of the object; absent when not frozen, or with a daemon that does not report it"`
 	InstanceStoppedAt    string `json:"instance_stopped_at,omitempty" jsonschema:"when the instance on that node was stopped on purpose; absent when it was not"`
 	InstanceMonitorState string `json:"instance_monitor_state,omitempty" jsonschema:"the monitor state of the instance on that node, such as idle or start failed"`
 }
@@ -118,6 +121,7 @@ type NodeReportedStatus struct {
 	IsOverloaded bool   `json:"is_overloaded" jsonschema:"whether the node reports overload"`
 	BootedAt     string `json:"booted_at" jsonschema:"the node boot timestamp reported by OpenSVC"`
 	FrozenAt     string `json:"frozen_at" jsonschema:"the node freeze timestamp reported by OpenSVC"`
+	FrozenScope  string `json:"frozen_scope,omitempty" jsonschema:"what froze a frozen node: cluster for a freeze of the cluster, node for a freeze of this node alone, or one frozen before the freeze of the cluster; absent when not frozen, or with a daemon that does not report it"`
 }
 
 type NodeMonitorStatus struct {
@@ -228,6 +232,7 @@ func (s *Service) ReadNodeStatus(ctx context.Context, nodeName string, instances
 			IsOverloaded: node.Status.IsOverloaded,
 			BootedAt:     node.Status.BootedAt,
 			FrozenAt:     node.Status.FrozenAt,
+			FrozenScope:  node.Status.FrozenScope,
 		},
 		Monitor: NodeMonitorStatus{
 			State:               node.Monitor.State,
@@ -295,6 +300,7 @@ func nodeInstances(status clusterStatusResponse, nodeName string) *NodeHeldInsta
 			item.Overall = instance.Status.Overall
 			item.Provisioned = instance.Status.Provisioned
 			item.FrozenAt = setTimeOrEmpty(instance.Status.FrozenAt)
+			item.FrozenScope = instance.Status.FrozenScope
 			item.StoppedAt = setTimeOrEmpty(instance.Status.StoppedAt)
 		}
 		if instance.Monitor != nil {
@@ -355,12 +361,14 @@ func nodeInstancePeers(status clusterStatusResponse, path string, names []string
 		if node, reported := status.Cluster.Node[name]; reported {
 			peer.Reported = true
 			peer.NodeFrozenAt = setTimeOrEmpty(node.Status.FrozenAt)
+			peer.NodeFrozenScope = node.Status.FrozenScope
 			peer.NodeMonitorState = node.Monitor.State
 			if instance, ok := node.Instance[path]; ok {
 				if instance.Status != nil {
 					peer.InstanceAvailability = instance.Status.Availability
 					peer.InstanceProvisioned = instance.Status.Provisioned
 					peer.InstanceFrozenAt = setTimeOrEmpty(instance.Status.FrozenAt)
+					peer.InstanceFrozenScope = instance.Status.FrozenScope
 					peer.InstanceStoppedAt = setTimeOrEmpty(instance.Status.StoppedAt)
 				}
 				if instance.Monitor != nil {

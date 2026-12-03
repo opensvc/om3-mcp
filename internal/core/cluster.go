@@ -46,7 +46,7 @@ type ClusterStatusFacts struct {
 	Name                  string   `json:"name" jsonschema:"the OpenSVC cluster name"`
 	QuorumEnabled         bool     `json:"quorum_enabled" jsonschema:"whether quorum is enabled in the cluster configuration"`
 	IsCompatible          bool     `json:"is_compatible" jsonschema:"the compatibility flag reported by OpenSVC"`
-	IsFrozen              bool     `json:"is_frozen" jsonschema:"true when at least one node is frozen, as the daemon computes it, not a freeze of the whole cluster: the frozen_at of each node says which"`
+	IsFrozen              bool     `json:"is_frozen" jsonschema:"true when at least one node is frozen, as the daemon computes it, not a freeze of the whole cluster: the frozen_at of each node says which, and its frozen_scope whether a freeze of the cluster froze it"`
 	ConfigIssuesTotal     int      `json:"config_issues_total" jsonschema:"number of issues of the cluster configuration reported by OpenSVC before limiting; the configurations of the objects are not counted: validate_object_configs tells them"`
 	ConfigIssues          []string `json:"config_issues" jsonschema:"issues of the cluster configuration reported by OpenSVC, limited to 50; never of an object"`
 	ConfigIssuesTruncated bool     `json:"config_issues_truncated" jsonschema:"whether cluster configuration issues were omitted after the 50-entry limit"`
@@ -82,6 +82,7 @@ type ClusterStatusNodeReported struct {
 	IsOverloaded bool                        `json:"is_overloaded" jsonschema:"the overload flag reported by OpenSVC without MCP interpretation"`
 	BootedAt     string                      `json:"booted_at" jsonschema:"the node boot timestamp reported by OpenSVC"`
 	FrozenAt     string                      `json:"frozen_at" jsonschema:"the node freeze timestamp reported by OpenSVC"`
+	FrozenScope  string                      `json:"frozen_scope,omitempty" jsonschema:"what froze a frozen node: cluster for a freeze of the cluster, node for a freeze of this node alone, or one frozen before the freeze of the cluster; absent when not frozen, or with a daemon that does not report it"`
 	LeftAt       string                      `json:"left_at" jsonschema:"the last node leave timestamp reported by OpenSVC"`
 	RejoinedAt   string                      `json:"rejoined_at" jsonschema:"the last node rejoin timestamp reported by OpenSVC"`
 	Generations  ClusterStatusGenerationList `json:"generations" jsonschema:"bounded generation vector reported by OpenSVC"`
@@ -270,6 +271,7 @@ func clusterStatusNodes(status clusterStatusResponse, cursor string, limit int) 
 		item := ClusterStatusNode{Name: name, Configured: configured[name], Reported: reported}
 		if reported {
 			item.Status = clusterStatusNodeReported(node.Status.Agent, node.Status.API, node.Status.Compat, node.Status.IsLeader, node.Status.IsOverloaded, node.Status.BootedAt, node.Status.FrozenAt, node.Status.LeftAt, node.Status.RejoinedAt, node.Status.Generation, node.Status.Arbitrators)
+			item.Status.FrozenScope = node.Status.FrozenScope
 			item.Monitor = &ClusterStatusNodeMonitor{
 				State: node.Monitor.State, StateUpdatedAt: node.Monitor.StateUpdatedAt,
 				GlobalExpect: node.Monitor.GlobalExpect, GlobalExpectUpdatedAt: node.Monitor.GlobalExpectUpdatedAt,

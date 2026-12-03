@@ -34,7 +34,7 @@ func TestGetClusterStatusPreservesFactsAndExactValues(t *testing.T) {
 							"alerts":[{"severity":"notice","message":"raw alert"}],"peers":{"node-b":{"desc":"from node-b","is_beating":false,"changed_at":"x","last_beating_at":"y"}}}]
 					}}
 				},
-				"node-c": {"status":{"agent":"v3-other"},"monitor":{"state":"idle"},"daemon":{"pid":43},"instance":{
+				"node-c": {"status":{"agent":"v3-other","frozen_at":"2026-09-23T09:00:00Z","frozen_scope":"node"},"monitor":{"state":"idle"},"daemon":{"pid":43},"instance":{
 					"prod/svc/api":{"monitor":{"state":"provision failed","state_updated_at":"2026-09-23T09:13:00Z","global_expect":"none","state_reason":"raw reason"}},
 					"prod/svc/db":{"monitor":{"state":"idle"}},
 					"prod/cfg/app":{"monitor":{"state":"custom-cfg-state"}},
@@ -64,8 +64,11 @@ func TestGetClusterStatusPreservesFactsAndExactValues(t *testing.T) {
 		t.Fatalf("node page = %+v", result.Nodes)
 	}
 	nodeA := result.Nodes.Items[0]
-	if nodeA.Name != "node-a" || !nodeA.Configured || !nodeA.Reported || nodeA.Status == nil || !nodeA.Status.IsOverloaded {
+	if nodeA.Name != "node-a" || !nodeA.Configured || !nodeA.Reported || nodeA.Status == nil || !nodeA.Status.IsOverloaded || nodeA.Status.FrozenScope != "" {
 		t.Fatalf("node-a facts = %+v", nodeA)
+	}
+	if encoded, err := json.Marshal(nodeA.Status); err != nil || strings.Contains(string(encoded), "frozen_scope") {
+		t.Errorf("node-a, not frozen, status = %s", encoded)
 	}
 	if nodeA.Status.Generations.Items[0].Node != "node-a" || nodeA.Status.Generations.Items[1].Value != 9 {
 		t.Errorf("generations = %+v", nodeA.Status.Generations)
@@ -117,6 +120,8 @@ func TestGetClusterStatusPreservesFactsAndExactValues(t *testing.T) {
 	}
 	if next.Nodes.Count != 1 || next.Nodes.Items[0].Name != "node-c" || next.Nodes.Items[0].Configured || !next.Nodes.Items[0].Reported || next.Nodes.Truncated {
 		t.Errorf("next node page = %+v", next.Nodes)
+	} else if status := next.Nodes.Items[0].Status; status.FrozenAt != "2026-09-23T09:00:00Z" || status.FrozenScope != "node" {
+		t.Errorf("node-c status = %+v, want frozen alone", status)
 	}
 	if next.Objects.Count != 1 || next.Objects.Items[0].Path != "prod/svc/db" || next.Objects.Truncated {
 		t.Errorf("next object page = %+v", next.Objects)

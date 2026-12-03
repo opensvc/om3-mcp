@@ -77,6 +77,9 @@ func TestGetNodeStatusFiltersClusterView(t *testing.T) {
 	if strings.Contains(string(encoded), "private-key-must-not-leak") || strings.Contains(string(encoded), "other-node") {
 		t.Errorf("result includes unrelated or private node data: %s", encoded)
 	}
+	if strings.Contains(string(encoded), `"frozen_scope"`) {
+		t.Errorf("a node not frozen tells the scope of a freeze: %s", encoded)
+	}
 	for _, forbidden := range []string{`"healthy"`, `"degraded"`, `"heartbeat_status_stale"`, `"heartbeat_peer_not_beating"`} {
 		if strings.Contains(string(encoded), forbidden) {
 			t.Errorf("factual result contains deterministic diagnosis %q: %s", forbidden, encoded)
@@ -161,7 +164,7 @@ const nodeInstancesPayload = `{
 						"config": {"scope": ["node-a", "node-b", "node-c", "node-d"], "orchestrate": "no", "topology": "flex"}
 					},
 					"test/svc/alone": {
-						"status": {"avail": "down", "overall": "down", "provisioned": "true", "stopped_at": "2026-11-25T12:50:20Z"},
+						"status": {"avail": "down", "overall": "down", "provisioned": "true", "stopped_at": "2026-11-25T12:50:20Z", "frozen_at": "2026-11-25T12:50:00Z", "frozen_scope": "instance"},
 						"monitor": {"state": "idle", "global_expect": "none", "local_expect": "none"},
 						"config": {"scope": ["node-a"], "orchestrate": "ha", "topology": "failover"}
 					},
@@ -181,7 +184,7 @@ const nodeInstancesPayload = `{
 				}
 			},
 			"node-b": {
-				"status": {"agent": "v3.0.0", "frozen_at": "2026-12-01T09:00:00Z"},
+				"status": {"agent": "v3.0.0", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "cluster"},
 				"monitor": {"state": "idle"},
 				"instance": {
 					"test/svc/ha": {"status": {"avail": "up", "overall": "up", "provisioned": "true", "frozen_at": "0001-01-01T00:00:00Z"}, "monitor": {"state": "idle"}},
@@ -192,7 +195,7 @@ const nodeInstancesPayload = `{
 				"status": {"agent": "v3.0.0"},
 				"monitor": {"state": "idle"},
 				"instance": {
-					"test/svc/ha": {"status": {"avail": "down", "overall": "down", "provisioned": "false", "stopped_at": "2026-11-30T08:00:00Z"}, "monitor": {"state": "start failed"}}
+					"test/svc/ha": {"status": {"avail": "down", "overall": "down", "provisioned": "false", "stopped_at": "2026-11-30T08:00:00Z", "frozen_at": "2026-11-30T07:00:00Z", "frozen_scope": "object"}, "monitor": {"state": "start failed"}}
 				}
 			}
 		},
@@ -203,6 +206,17 @@ const nodeInstancesPayload = `{
 		}
 	}
 }`
+
+// A frozen node tells what froze it: here a freeze of the cluster.
+func TestGetNodeStatusGivesTheScopeOfItsFreeze(t *testing.T) {
+	status, err := New(&fakeJSONGetter{t: t, payload: nodeInstancesPayload}).GetNodeStatus(context.Background(), "node-b")
+	if err != nil {
+		t.Fatalf("get node status: %v", err)
+	}
+	if status.Status.FrozenAt != "2026-12-01T09:00:00Z" || status.Status.FrozenScope != "cluster" {
+		t.Errorf("status = %+v, want frozen by a freeze of the cluster", status.Status)
+	}
+}
 
 func TestGetNodeStatusLeavesInstancesOut(t *testing.T) {
 	service := New(&fakeJSONGetter{t: t, payload: nodeInstancesPayload})
@@ -246,7 +260,7 @@ func TestReadNodeStatusGivesItsInstancesAndTheirPeers(t *testing.T) {
 	}
 
 	alone := items["test/svc/alone"]
-	if alone.Availability != "down" || alone.StoppedAt != "2026-11-25T12:50:20Z" || alone.FrozenAt != "" ||
+	if alone.Availability != "down" || alone.StoppedAt != "2026-11-25T12:50:20Z" || alone.FrozenAt != "2026-11-25T12:50:00Z" || alone.FrozenScope != "instance" ||
 		alone.Orchestrate != "ha" || alone.ScopeTotal != 1 || len(alone.Peers) != 0 || alone.PeersTruncated {
 		t.Errorf("alone = %+v, want stopped on purpose, no other node", alone)
 	}
@@ -261,20 +275,34 @@ func TestReadNodeStatusGivesItsInstancesAndTheirPeers(t *testing.T) {
 	if ha.Orchestrate != "ha" || ha.Topology != "failover" || ha.ScopeTotal != 4 {
 		t.Errorf("ha = %+v, want the object record before the instance configuration", ha)
 	}
-	if ha.Availability != "stdby up" || ha.FrozenAt != "" || ha.StoppedAt != "" || ha.MonitorState != "idle" ||
+	if ha.Availability != "stdby up" || ha.FrozenAt != "" || ha.FrozenScope != "" || ha.StoppedAt != "" || ha.MonitorState != "idle" ||
 		ha.GlobalExpect != "placed" || ha.LocalExpect != "started" || len(ha.Peers) != 3 {
 		t.Fatalf("ha = %+v, want the zero times empty and the targets kept", ha)
 	}
 	want := []NodeHeldInstancePeer{
-		{Node: "node-b", Reported: true, NodeFrozenAt: "2026-12-01T09:00:00Z", NodeMonitorState: "idle",
+		{Node: "node-b", Reported: true, NodeFrozenAt: "2026-12-01T09:00:00Z", NodeFrozenScope: "cluster", NodeMonitorState: "idle",
 			InstanceAvailability: "up", InstanceProvisioned: "true", InstanceMonitorState: "idle"},
 		{Node: "node-c", Reported: true, NodeMonitorState: "idle",
-			InstanceAvailability: "down", InstanceProvisioned: "false", InstanceStoppedAt: "2026-11-30T08:00:00Z", InstanceMonitorState: "start failed"},
+			InstanceAvailability: "down", InstanceProvisioned: "false", InstanceFrozenAt: "2026-11-30T07:00:00Z", InstanceFrozenScope: "object", InstanceStoppedAt: "2026-11-30T08:00:00Z", InstanceMonitorState: "start failed"},
 		{Node: "node-d"},
 	}
 	for i, peer := range ha.Peers {
 		if peer != want[i] {
 			t.Errorf("peer %d = %+v, want %+v", i, peer, want[i])
+		}
+	}
+	// The instance not frozen, the node of node-c and the instance of node-b,
+	// not frozen either, tell no scope of a freeze.
+	unfrozenHA := ha
+	unfrozenHA.Peers = nil
+	for name, value := range map[string]any{"ha": unfrozenHA, "peer node-b": ha.Peers[0], "peer node-c": ha.Peers[1]} {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		unfrozen := map[string]string{"ha": `"frozen_scope"`, "peer node-b": `"instance_frozen_scope"`, "peer node-c": `"node_frozen_scope"`}[name]
+		if strings.Contains(string(encoded), unfrozen) {
+			t.Errorf("%s = %s, holds %s while not frozen", name, encoded, unfrozen)
 		}
 	}
 }
@@ -290,8 +318,8 @@ func nodeInstancesFleet(count, nodes int) string {
 	var instances, peerInstances []string
 	for i := range count {
 		path := fmt.Sprintf("namespace-%03d/svc/service-%03d", i, i)
-		instances = append(instances, fmt.Sprintf(`%q: {"status": {"avail": "up", "overall": "up", "provisioned": "true", "frozen_at": "2026-12-01T09:00:00Z", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed", "global_expect": "placed", "local_expect": "started"}, "config": {"scope": [%s], "orchestrate": "ha", "topology": "failover"}}`, path, scope))
-		peerInstances = append(peerInstances, fmt.Sprintf(`%q: {"status": {"avail": "stdby down", "overall": "stdby down", "provisioned": "mixed", "frozen_at": "2026-12-01T09:00:00Z", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed"}}`, path))
+		instances = append(instances, fmt.Sprintf(`%q: {"status": {"avail": "up", "overall": "up", "provisioned": "true", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "instance", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed", "global_expect": "placed", "local_expect": "started"}, "config": {"scope": [%s], "orchestrate": "ha", "topology": "failover"}}`, path, scope))
+		peerInstances = append(peerInstances, fmt.Sprintf(`%q: {"status": {"avail": "stdby down", "overall": "stdby down", "provisioned": "mixed", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "instance", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed"}}`, path))
 	}
 	var nodeEntries []string
 	for i, name := range names {
@@ -299,7 +327,7 @@ func nodeInstancesFleet(count, nodes int) string {
 		if i == 0 {
 			held = strings.Join(instances, ",")
 		}
-		nodeEntries = append(nodeEntries, fmt.Sprintf(`%s: {"status": {"agent": "v3", "frozen_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "maintenance"}, "instance": {%s}}`, name, held))
+		nodeEntries = append(nodeEntries, fmt.Sprintf(`%s: {"status": {"agent": "v3", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "cluster"}, "monitor": {"state": "maintenance"}, "instance": {%s}}`, name, held))
 	}
 	return `{"cluster": {"config": {"nodes": [` + scope + `]}, "node": {` + strings.Join(nodeEntries, ",") + `}}}`
 }

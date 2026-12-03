@@ -324,6 +324,7 @@ type clusterStatusResponse struct {
 				IsOverloaded bool                             `json:"is_overloaded"`
 				BootedAt     string                           `json:"booted_at"`
 				FrozenAt     string                           `json:"frozen_at"`
+				FrozenScope  string                           `json:"frozen_scope"`
 				LeftAt       string                           `json:"left_at"`
 				RejoinedAt   string                           `json:"rejoined_at"`
 			} `json:"status"`
@@ -356,6 +357,7 @@ type clusterStatusResponse struct {
 					Overall      string `json:"overall"`
 					Provisioned  string `json:"provisioned"`
 					FrozenAt     string `json:"frozen_at"`
+					FrozenScope  string `json:"frozen_scope"`
 					StoppedAt    string `json:"stopped_at"`
 				} `json:"status"`
 				Config *struct {

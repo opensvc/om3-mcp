@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -23,7 +24,7 @@ func TestListObjectInstances(t *testing.T) {
 				}},
 				{"meta": {"node": "node-a", "object": "prod/svc/mysql"}, "data": {
 					"monitor": {"state": "idle", "global_expect": "started", "is_ha_leader": true},
-					"status": {"avail": "up", "overall": "up", "provisioned": "true", "resources": {"ip#1": {"status": "up"}, "app#1": {"status": "n/a"}}}
+					"status": {"avail": "up", "overall": "up", "provisioned": "true", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "object", "resources": {"ip#1": {"status": "up"}, "app#1": {"status": "n/a"}}}
 				}}
 			]
 		}`,
@@ -37,11 +38,30 @@ func TestListObjectInstances(t *testing.T) {
 		t.Fatalf("got unexpected page metadata %+v", result)
 	}
 	instance := result.Instances[0]
-	if instance.Node != "node-a" || instance.Availability != "up" || !instance.IsHALeader {
+	if instance.Node != "node-a" || instance.Availability != "up" || !instance.IsHALeader || instance.FrozenAt != "2026-12-01T09:00:00Z" || instance.FrozenScope != "object" {
 		t.Errorf("got unexpected instance %+v", instance)
 	}
 	if instance.ResourceSummary.Total != 2 || instance.ResourceSummary.DistinctTotal != 2 || !hasResourceStatusCount(instance.ResourceSummary, "up", 1) || !hasResourceStatusCount(instance.ResourceSummary, "n/a", 1) {
 		t.Errorf("got unexpected resource summary %+v", instance.ResourceSummary)
+	}
+}
+
+// An instance not frozen tells no scope of a freeze.
+func TestListObjectInstancesOmitsTheScopeOfNoFreeze(t *testing.T) {
+	client := &recordingJSONGetter{
+		t: t, path: "/api/instance", query: url.Values{"path": {"prod/svc/mysql"}},
+		payload: `{"items":[{"meta":{"node":"node-a","object":"prod/svc/mysql"},"data":{"status":{"avail":"up","overall":"up","frozen_at":"0001-01-01T00:00:00Z"}}}]}`,
+	}
+	result, err := New(client).ListObjectInstances(context.Background(), ListObjectInstancesOptions{Path: "prod/svc/mysql"})
+	if err != nil {
+		t.Fatalf("list object instances: %v", err)
+	}
+	encoded, err := json.Marshal(result.Instances)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(encoded), "frozen_scope") {
+		t.Errorf("instances = %s, want no frozen_scope", encoded)
 	}
 }
 

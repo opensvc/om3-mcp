@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +90,60 @@ func TestListObjectResourcesRejectsInvalidCursorBeforeDaemonCall(t *testing.T) {
 	}
 	if client.calls != 0 {
 		t.Fatalf("got %d daemon calls, want 0", client.calls)
+	}
+}
+
+// A resource tells what would refuse its start on its node, and the error of
+// the configuration its undef status is due to; one with neither tells none.
+func TestListObjectResourcesGivesStartBlockersAndConfigErrors(t *testing.T) {
+	client := &recordingJSONGetter{
+		t:     t,
+		path:  "/api/resource",
+		query: url.Values{"path": {"prod/svc/db"}},
+		payload: `{"items":[
+			{"meta":{"node":"node-b","object":"prod/svc/db","rid":"disk#1"},"data":{"status":{"type":"disk.drbd","status":"stdby up",
+				"start_blocker":{"reason":"drbd r0 disk Outdated","resync":true,"path":"prod/vol/data"}}}},
+			{"meta":{"node":"node-b","object":"prod/svc/db","rid":"disk#2"},"data":{"status":{"type":"disk.drbd","status":"stdby up",
+				"start_blocker":{"reason":"drbd r1 disk Diskless"}}}},
+			{"meta":{"node":"node-b","object":"prod/svc/db","rid":"fs#1"},"data":{"status":{"type":"fs.ext4","status":"undef",
+				"config_error":"dev /dev/drbd0 is held by test/svc/other"}}},
+			{"meta":{"node":"node-b","object":"prod/svc/db","rid":"ip#1"},"data":{"status":{"type":"ip.host","status":"up"}}},
+			{"meta":{"node":"node-b","object":"prod/svc/db","rid":"volume#1"},"data":{"status":{"type":"volume","status":"stdby up",
+				"start_blocker":{"reason":"prod/vol/data disk#1: drbd r0 disk Diskless","path":"prod/vol/data"}}}}
+		]}`,
+	}
+	result, err := New(client).ListObjectResources(context.Background(), ListObjectResourcesOptions{Path: "prod/svc/db"})
+	if err != nil {
+		t.Fatalf("list object resources: %v", err)
+	}
+	if result.Count != 5 {
+		t.Fatalf("resources = %+v", result.Resources)
+	}
+	if volume := result.Resources[4]; volume.StartBlocker == nil || *volume.StartBlocker != (ResourceStartBlocker{Reason: "prod/vol/data disk#1: drbd r0 disk Diskless", Path: "prod/vol/data"}) {
+		t.Errorf("volume#1 = %+v, want blocked in prod/vol/data, no resync lifting it", volume)
+	}
+	resync, noResync, config, none := result.Resources[0], result.Resources[1], result.Resources[2], result.Resources[3]
+	if resync.StartBlocker == nil || *resync.StartBlocker != (ResourceStartBlocker{Reason: "drbd r0 disk Outdated", Resync: true, Path: "prod/vol/data"}) || resync.ConfigError != "" {
+		t.Errorf("disk#1 = %+v, want blocked, a standby start of prod/vol/data lifting it", resync)
+	}
+	if noResync.StartBlocker == nil || *noResync.StartBlocker != (ResourceStartBlocker{Reason: "drbd r1 disk Diskless"}) {
+		t.Errorf("disk#2 = %+v, want blocked, no resync lifting it", noResync)
+	}
+	if config.StartBlocker != nil || config.ConfigError != "dev /dev/drbd0 is held by test/svc/other" {
+		t.Errorf("fs#1 = %+v, want the configuration error", config)
+	}
+	encoded, err := json.Marshal(none)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if none.StartBlocker != nil || strings.Contains(string(encoded), "start_blocker") || strings.Contains(string(encoded), "config_error") {
+		t.Errorf("ip#1 = %s, want neither field", encoded)
+	}
+	encoded, err = json.Marshal(noResync)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(encoded), `"start_blocker":{"reason":"drbd r1 disk Diskless","resync":false}`) {
+		t.Errorf("disk#2 = %s, want resync false and no path", encoded)
 	}
 }
