@@ -56,7 +56,7 @@ func RegisterClusterTools(registrar *Registrar, service *core.Service) error {
 				"Use cursors to continue node or actor object pages; this read-only call does not refresh instance drivers. " +
 				"provenance.served_by names the node whose daemon answered, usually the node carrying the cluster VIP. " +
 				"It does not list the cluster locks: list_cluster_locks does. " +
-				"cluster.is_frozen is true when at least one node is frozen, not a freeze of the whole cluster: the frozen_at of each node says which. " +
+				"cluster.is_frozen is true when at least one node is frozen, not a freeze of the whole cluster: the frozen_at of each node says which, and its frozen_scope whether a freeze of the cluster froze it. " +
 				"cluster.config_issues are those of the cluster configuration only, never of the objects: validate_object_configs tells the objects whose configuration is in error or warning.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},

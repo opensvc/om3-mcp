@@ -354,6 +354,23 @@ status messages are returned per resource; `logs_truncated=true` signals that
 additional messages were omitted. Pagination is not snapshot-based, so callers
 must preserve all filters between pages.
 
+`start_blocker`, present when something would refuse a start of the resource
+on its node now, gives the daemon's `reason`, such as `drbd r0 disk Outdated`;
+`resync`, true when a resync from another node holding the data up to date
+lifts it; and `path`, the object holding the blocked resource, as the volume
+of a volume resource, whatever `resync` says, absent when it is the object
+itself: its standby start starts the resync only when `resync` is true. A
+switch waits for the blockers of its destination a resync lifts, another
+node holding the data up to date, before it stops the source; it is refused
+a destination with a blocker no resync lifts, or one no other node holds up
+to date.
+`config_error`, present on a resource whose `undef` status is due to its
+configuration, gives that error: its start refuses that configuration, and
+a change of it is what fixes it. Daemons before v3.0.0-rc51 report no
+blocker, and before v3.0.0-rc55 no configuration error: the fields are then
+absent. As the other strings of this tool, the reason and the error are not
+shortened.
+
 `config_flags` preserves `is_disabled`, `is_monitored`, and `is_standby` from
 the daemon resource `config` section. `status_flags` separately preserves
 `disable`, `monitor`, `optional`, `standby`, and `encap` from the daemon

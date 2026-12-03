@@ -300,6 +300,7 @@ returned in a published status block. Other status fields are optional.
 |---|---|
 | `avail`, `overall`, `provisioned` | Exact instance availability, overall, and provisioning states |
 | `frozen_at`, `last_started_at`, `stopped_at`, `updated_at` | Freeze, start, intentional stop, and cached status dates, or `null` |
+| `frozen_scope` | What froze a frozen instance: `object`, a freeze of the object, or `instance`, a freeze of this instance alone, or one frozen before the freeze of the object; absent when not frozen, and from daemons before v3.0.0-rc42 |
 | `optional` | Exact optional-resource aggregate state |
 | `resources` | Resource status map keyed by RID; fields below |
 | `running` | Running actions with required `rid`, `session_id`, integer `pid`, and nullable `at` |
@@ -319,6 +320,8 @@ Each `status.resources[RID]` requires `type`, `label`, `status`, and
 | `log` | Status messages with `level` and `message`, in daemon-provided order |
 | `info` | Driver facts as bounded JSON values retaining strings, numbers, booleans, arrays, objects, and `null` |
 | `files` | File metadata with required `name`, `csum`, nullable `mtime`, and boolean `ingest`; no file content is read |
+| `start_blocker` | What would refuse a start of the resource on this node now: required `reason`, such as `drbd r0 disk Outdated`; `resync`, always present, true when a resync from another node holding the data up to date lifts it; and `path`, the object holding the blocked resource, as the volume of a volume resource, whatever `resync` says, absent when it is this object: its standby start starts the resync only when `resync` is true. A switch waits for the blockers of its destination a resync lifts, another node holding the data up to date, and is refused a destination with a blocker no resync lifts, or one no other node holds up to date. Absent when nothing would, and from daemons before v3.0.0-rc51 |
+| `config_error` | The error of the configuration the `undef` status of the resource is due to, its start refusing that configuration; absent when there is none, and from daemons before v3.0.0-rc55 |
 
 #### Ordering, bounds, and truncation
 
@@ -341,7 +344,7 @@ inside arbitrary JSON values retain their source order.
 | Status messages per resource | 20 |
 | Encapsulated statuses | 32 per map, two nested levels |
 | Ordinary text, including JSON string values | 4,096 Unicode code points |
-| Each status message | 2,048 Unicode code points |
+| Each status message, start blocker reason, and configuration error | 2,048 Unicode code points |
 | Arbitrary JSON options and each driver-fact value | Depth 4, 128 visited values, 100 entries per object or array |
 | Truncation records | 256 |
 | Encoded core result, before MCP framing | 256 KiB |
@@ -605,7 +608,10 @@ values in an `other` bucket. Empty and future status values remain distinct.
 all distinct exact status values. `status_counts` is sorted by exact status and
 limited to 100 entries; `count` and `truncated` describe the returned counters.
 Use `list_object_resources` when resource identifiers and individual details
-are required. Instance pagination is recalculated from current daemon inventory
+are required, such as what blocks the start of a resource. `frozen_scope`,
+present on a frozen instance from daemons of v3.0.0-rc42 on, says what froze
+it: `object`, a freeze of the object, or `instance`, a freeze of this
+instance alone, or one frozen before the freeze of the object. Instance pagination is recalculated from current daemon inventory
 and is not a snapshot.
 
 ### `refresh_instance_status`

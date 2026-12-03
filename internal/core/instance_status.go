@@ -158,6 +158,7 @@ type InstanceStatusFields struct {
 	Overall       string                            `json:"overall" jsonschema:"exact instance overall status"`
 	Provisioned   string                            `json:"provisioned" jsonschema:"exact instance provisioned status"`
 	FrozenAt      *string                           `json:"frozen_at" jsonschema:"instance freeze timestamp, or null"`
+	FrozenScope   string                            `json:"frozen_scope,omitempty" jsonschema:"what froze a frozen instance: object for a freeze of the object, instance for a freeze of this instance alone, or one frozen before the freeze of the object; absent when not frozen, or with a daemon that does not report it"`
 	LastStartedAt *string                           `json:"last_started_at" jsonschema:"last instance start timestamp, or null"`
 	StoppedAt     *string                           `json:"stopped_at" jsonschema:"intentional stop timestamp, or null"`
 	UpdatedAt     *string                           `json:"updated_at" jsonschema:"last cached status observation timestamp, or null"`
@@ -168,22 +169,24 @@ type InstanceStatusFields struct {
 }
 
 type InstanceResourceDetail struct {
-	Type        string                      `json:"type" jsonschema:"exact resource driver type"`
-	Label       string                      `json:"label" jsonschema:"bounded resource label"`
-	Status      string                      `json:"status" jsonschema:"exact resource status"`
-	Provisioned InstanceResourceProvisioned `json:"provisioned" jsonschema:"published resource provisioning state and timestamp"`
-	Disable     *bool                       `json:"disable,omitempty" jsonschema:"disabled flag from status when supplied"`
-	Monitor     *bool                       `json:"monitor,omitempty" jsonschema:"monitor flag from status when supplied"`
-	Optional    *bool                       `json:"optional,omitempty" jsonschema:"optional flag from status when supplied"`
-	Standby     *bool                       `json:"standby,omitempty" jsonschema:"standby flag from status when supplied"`
-	Encap       *bool                       `json:"encap,omitempty" jsonschema:"encapsulation flag from status when supplied"`
-	Stopped     *bool                       `json:"stopped,omitempty" jsonschema:"intentional stop flag from status when supplied"`
-	Subset      *string                     `json:"subset,omitempty" jsonschema:"reported resource subset when supplied"`
-	Tags        []string                    `json:"tags,omitzero" jsonschema:"bounded resource tags sorted by exact value"`
-	Log         []ResourceLogEntry          `json:"log,omitzero" jsonschema:"bounded status messages in daemon-provided order"`
-	Info        map[string]any              `json:"info,omitzero" jsonschema:"bounded driver facts preserving JSON value types"`
-	Datastores  []string                    `json:"datastores,omitzero" jsonschema:"bounded datastore references sorted by exact path"`
-	Files       []InstanceResourceFile      `json:"files,omitzero" jsonschema:"bounded replicated file metadata sorted by name checksum timestamp and ingest flag"`
+	Type         string                      `json:"type" jsonschema:"exact resource driver type"`
+	Label        string                      `json:"label" jsonschema:"bounded resource label"`
+	Status       string                      `json:"status" jsonschema:"exact resource status"`
+	Provisioned  InstanceResourceProvisioned `json:"provisioned" jsonschema:"published resource provisioning state and timestamp"`
+	Disable      *bool                       `json:"disable,omitempty" jsonschema:"disabled flag from status when supplied"`
+	Monitor      *bool                       `json:"monitor,omitempty" jsonschema:"monitor flag from status when supplied"`
+	Optional     *bool                       `json:"optional,omitempty" jsonschema:"optional flag from status when supplied"`
+	Standby      *bool                       `json:"standby,omitempty" jsonschema:"standby flag from status when supplied"`
+	Encap        *bool                       `json:"encap,omitempty" jsonschema:"encapsulation flag from status when supplied"`
+	Stopped      *bool                       `json:"stopped,omitempty" jsonschema:"intentional stop flag from status when supplied"`
+	Subset       *string                     `json:"subset,omitempty" jsonschema:"reported resource subset when supplied"`
+	Tags         []string                    `json:"tags,omitzero" jsonschema:"bounded resource tags sorted by exact value"`
+	Log          []ResourceLogEntry          `json:"log,omitzero" jsonschema:"bounded status messages in daemon-provided order"`
+	Info         map[string]any              `json:"info,omitzero" jsonschema:"bounded driver facts preserving JSON value types"`
+	Datastores   []string                    `json:"datastores,omitzero" jsonschema:"bounded datastore references sorted by exact path"`
+	Files        []InstanceResourceFile      `json:"files,omitzero" jsonschema:"bounded replicated file metadata sorted by name checksum timestamp and ingest flag"`
+	StartBlocker *ResourceStartBlocker       `json:"start_blocker,omitempty" jsonschema:"what would refuse a start of the resource on this node now; absent when nothing would, or with a daemon that does not report it"`
+	ConfigError  string                      `json:"config_error,omitempty" jsonschema:"bounded configuration error the undef status of the resource is due to, its start refusing that configuration; absent when there is none, or with a daemon that does not report it"`
 }
 
 type InstanceResourceProvisioned struct {
@@ -370,10 +373,14 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"files": listOf(object(map[string]*instanceStatusShape{
 			"name": identity, "csum": identity, "mtime": date, "ingest": boolean,
 		}, "name", "csum", "ingest"), 100, "name", "csum", "mtime", "ingest"),
+		"start_blocker": object(map[string]*instanceStatusShape{
+			"reason": {kind: "text", limit: 2048}, "resync": boolean, "path": identity,
+		}, "reason"),
+		"config_error": {kind: "text", limit: 2048},
 	}, "type", "label", "status", "provisioned")
 	status := object(map[string]*instanceStatusShape{
 		"avail": identity, "overall": identity, "provisioned": identity,
-		"frozen_at": date, "last_started_at": date, "stopped_at": date, "updated_at": date,
+		"frozen_at": date, "frozen_scope": identity, "last_started_at": date, "stopped_at": date, "updated_at": date,
 		"optional": identity, "hostname": identity, "resources": mapOf(resourceStatus, 200),
 		"running": listOf(object(map[string]*instanceStatusShape{
 			"rid": identity, "session_id": identity, "pid": integer, "at": date,

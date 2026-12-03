@@ -36,22 +36,35 @@ type ObjectResourceList struct {
 }
 
 type ObjectResourceStatus struct {
-	Node             string               `json:"node" jsonschema:"the instance node name"`
-	EncapNode        string               `json:"encap_node,omitempty" jsonschema:"the encapsulated node name when the resource status comes from an encapsulated instance"`
-	RID              string               `json:"rid" jsonschema:"the OpenSVC resource identifier"`
-	Type             string               `json:"type" jsonschema:"the OpenSVC resource driver type"`
-	Label            string               `json:"label" jsonschema:"the resource label reported by OpenSVC"`
-	Status           string               `json:"status" jsonschema:"the resource availability status reported by OpenSVC"`
-	Provisioned      string               `json:"provisioned" jsonschema:"the resource provisioned state reported by OpenSVC"`
-	ProvisionedAt    string               `json:"provisioned_at,omitempty" jsonschema:"the timestamp associated with the resource provisioned state"`
-	ConfigFlags      *ResourceConfigFlags `json:"config_flags" jsonschema:"resource flags from the daemon config section, or null when that section is absent"`
-	StatusFlags      *ResourceStatusFlags `json:"status_flags" jsonschema:"resource flags from the daemon status section, or null when that section is absent"`
-	Subset           string               `json:"subset,omitempty" jsonschema:"the resource subset name"`
-	Tags             []string             `json:"tags" jsonschema:"the resource tags reported by OpenSVC"`
-	RestartRemaining int                  `json:"restart_remaining" jsonschema:"the remaining automatic restart attempts"`
-	RestartLastAt    string               `json:"restart_last_at,omitempty" jsonschema:"the timestamp of the last automatic restart attempt"`
-	Logs             []ResourceLogEntry   `json:"logs" jsonschema:"the bounded resource status messages reported by OpenSVC"`
-	LogsTruncated    bool                 `json:"logs_truncated" jsonschema:"whether additional resource status messages were omitted"`
+	Node             string                `json:"node" jsonschema:"the instance node name"`
+	EncapNode        string                `json:"encap_node,omitempty" jsonschema:"the encapsulated node name when the resource status comes from an encapsulated instance"`
+	RID              string                `json:"rid" jsonschema:"the OpenSVC resource identifier"`
+	Type             string                `json:"type" jsonschema:"the OpenSVC resource driver type"`
+	Label            string                `json:"label" jsonschema:"the resource label reported by OpenSVC"`
+	Status           string                `json:"status" jsonschema:"the resource availability status reported by OpenSVC"`
+	Provisioned      string                `json:"provisioned" jsonschema:"the resource provisioned state reported by OpenSVC"`
+	ProvisionedAt    string                `json:"provisioned_at,omitempty" jsonschema:"the timestamp associated with the resource provisioned state"`
+	ConfigFlags      *ResourceConfigFlags  `json:"config_flags" jsonschema:"resource flags from the daemon config section, or null when that section is absent"`
+	StatusFlags      *ResourceStatusFlags  `json:"status_flags" jsonschema:"resource flags from the daemon status section, or null when that section is absent"`
+	Subset           string                `json:"subset,omitempty" jsonschema:"the resource subset name"`
+	Tags             []string              `json:"tags" jsonschema:"the resource tags reported by OpenSVC"`
+	RestartRemaining int                   `json:"restart_remaining" jsonschema:"the remaining automatic restart attempts"`
+	RestartLastAt    string                `json:"restart_last_at,omitempty" jsonschema:"the timestamp of the last automatic restart attempt"`
+	Logs             []ResourceLogEntry    `json:"logs" jsonschema:"the bounded resource status messages reported by OpenSVC"`
+	LogsTruncated    bool                  `json:"logs_truncated" jsonschema:"whether additional resource status messages were omitted"`
+	StartBlocker     *ResourceStartBlocker `json:"start_blocker,omitempty" jsonschema:"what would refuse a start of the resource on this node now; absent when nothing would, or with a daemon that does not report it"`
+	ConfigError      string                `json:"config_error,omitempty" jsonschema:"the configuration error the undef status of the resource is due to, its start refusing that configuration; absent when there is none, or with a daemon that does not report it"`
+}
+
+// ResourceStartBlocker is what would refuse a start of a resource on its node
+// now, as a replicated disk not up to date. A switch waits for the blockers
+// of its destination a resync lifts, another node holding the data up to
+// date, before it stops the source; it is refused a destination with a
+// blocker no resync lifts, or one no other node holds up to date.
+type ResourceStartBlocker struct {
+	Reason string `json:"reason" jsonschema:"what blocks the start, as the daemon says it, such as drbd r0 disk Outdated"`
+	Resync bool   `json:"resync" jsonschema:"whether a resync from another node holding the data up to date lifts it, which a standby start of the object of path, else of this object, starts; with no other node holding it up to date, a switch to this node is refused even when true"`
+	Path   string `json:"path,omitempty" jsonschema:"the object holding the blocked resource, as the volume of a volume resource, whatever resync says; absent when it is this object. Its standby start starts the resync only when resync is true"`
 }
 
 type ResourceConfigFlags struct {
@@ -109,7 +122,9 @@ type daemonResourceList struct {
 					State string `json:"state"`
 					Mtime string `json:"mtime"`
 				} `json:"provisioned"`
-				Log []ResourceLogEntry `json:"log"`
+				Log          []ResourceLogEntry    `json:"log"`
+				StartBlocker *ResourceStartBlocker `json:"start_blocker"`
+				ConfigError  string                `json:"config_error"`
 			} `json:"status"`
 		} `json:"data"`
 	} `json:"items"`
@@ -189,6 +204,8 @@ func (s *Service) ListObjectResources(ctx context.Context, options ListObjectRes
 				logs = logs[:maxResourceLogEntries]
 			}
 			resource.Logs = append([]ResourceLogEntry{}, logs...)
+			resource.StartBlocker = item.Data.Status.StartBlocker
+			resource.ConfigError = item.Data.Status.ConfigError
 		}
 		sort.Strings(resource.Tags)
 		resources = append(resources, resource)

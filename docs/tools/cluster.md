@@ -161,9 +161,12 @@ pages.
 `cluster` contains the exact identifier and name, configured quorum flag, and
 daemon-reported `is_compatible` and `is_frozen` flags. The daemon sets
 `is_frozen` as soon as one node is frozen (`daemon/cstat`): it is no freeze
-of the whole cluster, and the `frozen_at` of each node says which one; the
-tool description says so, a model reading `true` having answered that the
-cluster was frozen instead of naming the node. Configuration issues are
+of the whole cluster, and the `frozen_at` of each node says which one, its
+`frozen_scope` what froze it: `cluster` for a freeze of the cluster, `node`
+for a freeze of this node alone or one frozen before the freeze of the
+cluster, absent when the node is not frozen and from daemons before
+v3.0.0-rc42. The tool description says both, a model reading `true` having
+answered that the cluster was frozen instead of naming the node. Configuration issues are
 OpenSVC-provided strings, not MCP conclusions, of the cluster configuration
 only: the objects are not counted, and `validate_object_configs` tells those
 whose configuration is in error or in warning, which the description of the

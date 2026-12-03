@@ -43,6 +43,7 @@ type ObjectInstanceStatus struct {
 	Overall             string                `json:"overall" jsonschema:"the instance overall status reported by OpenSVC"`
 	Provisioned         string                `json:"provisioned" jsonschema:"the instance provisioned state reported by OpenSVC"`
 	FrozenAt            string                `json:"frozen_at" jsonschema:"the instance frozen timestamp reported by OpenSVC"`
+	FrozenScope         string                `json:"frozen_scope,omitempty" jsonschema:"what froze a frozen instance: object for a freeze of the object, instance for a freeze of this instance alone, or one frozen before the freeze of the object; absent when not frozen, or with a daemon that does not report it"`
 	LastStartedAt       string                `json:"last_started_at" jsonschema:"the last instance start timestamp reported by OpenSVC"`
 	UpdatedAt           string                `json:"updated_at" jsonschema:"the last instance status update timestamp reported by OpenSVC; use it to assess freshness"`
 	MonitorState        string                `json:"monitor_state" jsonschema:"the instance monitor state"`
@@ -112,6 +113,7 @@ type daemonInstance struct {
 		Overall       string                              `json:"overall"`
 		Provisioned   string                              `json:"provisioned"`
 		FrozenAt      string                              `json:"frozen_at"`
+		FrozenScope   string                              `json:"frozen_scope"`
 		LastStartedAt string                              `json:"last_started_at"`
 		UpdatedAt     string                              `json:"updated_at"`
 		Resources     map[string]daemonResourceStatusData `json:"resources"`
@@ -161,6 +163,7 @@ func (s *Service) ListObjectInstances(ctx context.Context, options ListObjectIns
 			instance.Overall = item.Data.Status.Overall
 			instance.Provisioned = item.Data.Status.Provisioned
 			instance.FrozenAt = item.Data.Status.FrozenAt
+			instance.FrozenScope = item.Data.Status.FrozenScope
 			instance.LastStartedAt = item.Data.Status.LastStartedAt
 			instance.UpdatedAt = item.Data.Status.UpdatedAt
 			instance.ResourceSummary = summarizeResourceStatuses(item.Data.Status.Resources)

@@ -168,7 +168,7 @@ by default, adds the instances the node holds.
 | `provenance` | Daemon API source, MCP collection time, and `served_by`, the node whose daemon answered |
 | `node` | Selected OpenSVC node name |
 | `membership` | Whether the node is configured and a bounded list of distinct configured peer names |
-| `status` | Agent/API/compatibility versions, leader and overload flags, boot and freeze times |
+| `status` | Agent/API/compatibility versions, leader and overload flags, boot and freeze times, and `frozen_scope`, what froze a frozen node: `cluster` for a freeze of the cluster, `node` for a freeze of this node alone or one frozen before the freeze of the cluster, absent when not frozen and from daemons before v3.0.0-rc42 |
 | `monitor` | State, global and local targets, orchestration ID/completion, and update time |
 | `stats` | Fifteen-minute load, available and total memory/swap, and OpenSVC capacity score; `null` if absent |
 | `policy` | Minimum available memory and swap percentages; `null` if absent; zero disables the corresponding check |
@@ -188,16 +188,19 @@ all those of the node. Beyond 200, `truncated` is true and
 `list_object_instances` reads the others; there is no cursor.
 
 Each item gives the instance on this node, `availability`, `overall`,
-`provisioned`, `frozen_at`, `stopped_at` (a stop on purpose, which daemons
+`provisioned`, `frozen_at`, `frozen_scope` (`object` for a freeze of the
+object, `instance` for a freeze of this instance alone or one frozen before
+the freeze of the object), `stopped_at` (a stop on purpose, which daemons
 before about v3.0.0-rc40 do not report), `monitor_state`, `global_expect` and
 `local_expect`; its object, `orchestrate`, `topology` and `scope_total`, the
 nodes of its scope, this node included, from `cluster.object.<path>` or, for a
 field the record lacks, the configuration of the instance; and `peers`, the
 other nodes of the scope, sorted by name. For each peer, the facts the daemon
 reads to start the object there: whether the node publishes a status
-(`reported`), when it was frozen (`node_frozen_at`), its `node_monitor_state`,
-and the instance it holds, `instance_availability`, `instance_provisioned`,
-`instance_frozen_at`, `instance_stopped_at` and `instance_monitor_state`,
+(`reported`), when and by what it was frozen (`node_frozen_at`,
+`node_frozen_scope`), its `node_monitor_state`, and the instance it holds,
+`instance_availability`, `instance_provisioned`, `instance_frozen_at`,
+`instance_frozen_scope`, `instance_stopped_at` and `instance_monitor_state`,
 absent when it holds none. The peers are limited to 50 for one instance and
 400 for all, `peers_truncated` telling those cut: the result stays under about
 256 KiB. In `instances`, a time the daemon publishes as the zero time, and an

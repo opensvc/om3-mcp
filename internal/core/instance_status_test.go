@@ -89,7 +89,7 @@ func TestGetInstanceStatus(t *testing.T) {
 			t.Errorf("output missing %s: %s", want, encoded)
 		}
 	}
-	for _, notWant := range []string{"must-not-survive", `"checksum":`, `"is_preserved":`} {
+	for _, notWant := range []string{"must-not-survive", `"checksum":`, `"is_preserved":`, `"frozen_scope":`, `"start_blocker":`, `"config_error":`} {
 		if strings.Contains(string(encoded), notWant) {
 			t.Errorf("output contains unexpected field or value %q", notWant)
 		}
@@ -220,6 +220,10 @@ func TestGetInstanceStatusRejectsMalformedDaemonData(t *testing.T) {
 		"wrong resource flag":   strings.Replace(instanceStatusPayload, `"is_disabled":false`, `"is_disabled":"false"`, 1),
 		"missing resource type": strings.Replace(instanceStatusPayload, `"type":"app.forking",`, "", 1),
 		"invalid resources":     `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{"config":{"csum":"test","priority":0,"scope":[],"resources":[]}}}`,
+		"blocker of no reason":  strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","start_blocker":{"resync":true},`, 1),
+		"blocker of a text":     strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","start_blocker":"blocked",`, 1),
+		"wrong config error":    strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","config_error":{},`, 1),
+		"wrong frozen scope":    strings.Replace(instanceStatusPayload, `"frozen_at":null,`, `"frozen_at":null,"frozen_scope":1,`, 1),
 	}
 	for name, payload := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -233,6 +237,62 @@ func TestGetInstanceStatusRejectsMalformedDaemonData(t *testing.T) {
 				t.Errorf("got %d daemon calls, want 1", client.calls)
 			}
 		})
+	}
+}
+
+// The status tells what froze the instance, what would refuse the start of a
+// resource on the node, and the error of the configuration an undef status
+// is due to, in an encapsulated status too, the error bounded as a text.
+func TestGetInstanceStatusGivesBlockersConfigErrorsAndTheScopeOfAFreeze(t *testing.T) {
+	longError := strings.Repeat("é", 2100)
+	longReason := strings.Repeat("r", 2049)
+	client := &recordingJSONGetter{
+		t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{},
+		payload: fmt.Sprintf(`{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{
+			"config":{"csum":"test","priority":0,"scope":[]},
+			"status":{"avail":"stdby up","overall":"warn","provisioned":"true","frozen_at":"2026-12-01T09:00:00Z","frozen_scope":"object",
+				"resources":{
+					"disk#1":{"type":"disk.drbd","label":"r0","status":"stdby up","provisioned":{"state":"true"},
+						"start_blocker":{"reason":"drbd r0 disk Outdated","resync":true,"path":"prod/vol/data"}},
+					"fs#1":{"type":"fs.ext4","label":"/srv","status":"undef","provisioned":{"state":"false"},"config_error":"%s"}
+				},
+				"encap":{"container-1":{"avail":"down","overall":"down","provisioned":"true","resources":{
+					"app#1":{"type":"app.simple","label":"web","status":"down","provisioned":{"state":"true"},"start_blocker":{"reason":"%s"}}
+				}}}
+			}
+		}}`, longError, longReason),
+	}
+	result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	if result.Status.FrozenScope != "object" || result.Status.FrozenAt == nil {
+		t.Errorf("status = %+v, want frozen by a freeze of the object", result.Status.InstanceStatusFields)
+	}
+	disk, fs := result.Status.Resources["disk#1"], result.Status.Resources["fs#1"]
+	if disk.StartBlocker == nil || *disk.StartBlocker != (ResourceStartBlocker{Reason: "drbd r0 disk Outdated", Resync: true, Path: "prod/vol/data"}) || disk.ConfigError != "" {
+		t.Errorf("disk#1 = %+v, want blocked, a standby start of prod/vol/data lifting it", disk)
+	}
+	if fs.StartBlocker != nil || len([]rune(fs.ConfigError)) != 2048 || !strings.HasSuffix(fs.ConfigError, "…") {
+		t.Errorf("fs#1 = %+v, want the configuration error bounded", fs)
+	}
+	encap := result.Status.Encap["container-1"].Resources["app#1"]
+	encoded, err := json.Marshal(result.Status.Encap["container-1"])
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(encoded), "frozen_scope") || strings.Contains(string(encoded), "config_error") {
+		t.Errorf("encapsulated status = %s, want neither the scope of a freeze nor a configuration error", encoded)
+	}
+	if encap.StartBlocker == nil || encap.StartBlocker.Reason != strings.Repeat("r", 2047)+"…" || encap.StartBlocker.Resync || result.Status.Encap["container-1"].FrozenScope != "" {
+		t.Errorf("encapsulated app#1 = %+v, want blocked, the container not frozen", encap)
+	}
+	want := []InstanceTruncation{
+		{Path: "/status/encap/container-1/resources/app#1/start_blocker/reason", Kind: "text", OriginalCount: 2049, ReturnedCount: 2048},
+		{Path: "/status/resources/fs#1/config_error", Kind: "text", OriginalCount: 2100, ReturnedCount: 2048},
+	}
+	if !reflect.DeepEqual(result.Truncations, want) || !result.Truncated {
+		t.Errorf("truncations = %+v, want %+v", result.Truncations, want)
 	}
 }
 
