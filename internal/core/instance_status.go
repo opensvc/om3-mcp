@@ -43,6 +43,17 @@ type InstanceStatusSnapshot struct {
 // the logs of the instance hold.
 const failedStateNote = "the monitor state %q keeps no error message: the cause, such as a command not found, a device missing or an image not pulled, is in the logs of this instance, get_instance_logs with this path and node"
 
+// waitDestinationFailedNote tells the cause of a switch failed before it
+// stopped its source (daemon/imon/wait_destination.go): the destination
+// was not ready to start, the source left running. The state lasts until the
+// orchestration ends, the logs keeping the reason.
+const waitDestinationFailedNote = "the switch failed before stopping this instance, which still runs as it was: the destination was not ready to start, as a wait past the start timeout of the object for a resync, a destination failing to prepare or publishing no status, or a start_blocker no resync lifts. The reason is an error in the logs of this instance, get_instance_logs with this path and node; list_object_resources with this path gives the start_blocker of the resources on each node"
+
+// reasonStateNote tells where the cause of a failed monitor state is when
+// the monitor keeps its reason, as the object a wait for a hard affinity
+// gave up on.
+const reasonStateNote = "the monitor state %q has its reason in monitor.state_reason; the logs of this instance, get_instance_logs with this path and node, tell more"
+
 type InstanceTruncation struct {
 	Path          string `json:"path" jsonschema:"JSON Pointer to the shortened field"`
 	Kind          string `json:"kind" jsonschema:"collection for omitted entries or text for shortened Unicode text"`
@@ -119,6 +130,7 @@ type InstanceMonitorDetail struct {
 	SessionID               string                             `json:"session_id" jsonschema:"reported session UUID, including the zero UUID"`
 	State                   string                             `json:"state" jsonschema:"exact monitor state, including unknown values"`
 	StateUpdatedAt          *string                            `json:"state_updated_at" jsonschema:"monitor state timestamp, or null"`
+	StateReason             string                             `json:"state_reason,omitempty" jsonschema:"reason, at most 500 code points, of a failure state the state alone does not say, as the object a wait for a hard affinity gave up on; absent otherwise, and from daemons before v3.0.0-rc66"`
 	MonitorActionExecutedAt *string                            `json:"monitor_action_executed_at" jsonschema:"last monitor action timestamp, or null"`
 	Preserved               bool                               `json:"preserved" jsonschema:"exact monitor preserved flag"`
 	UpdatedAt               *string                            `json:"updated_at" jsonschema:"monitor publication timestamp, or null"`
@@ -288,7 +300,17 @@ func (s *Service) GetInstanceStatus(ctx context.Context, options GetInstanceStat
 	})
 	result.Truncations = projection.truncations
 	if result.Monitor != nil && strings.HasSuffix(strings.TrimSpace(result.Monitor.State), "failed") {
-		result.FailureNote = fmt.Sprintf(failedStateNote, result.Monitor.State)
+		switch {
+		case strings.TrimSpace(result.Monitor.State) == "wait destination failed":
+			result.FailureNote = waitDestinationFailedNote
+			if result.Monitor.StateReason != "" {
+				result.FailureNote += "; monitor.state_reason gives the reason the daemon kept"
+			}
+		case result.Monitor.StateReason != "":
+			result.FailureNote = fmt.Sprintf(reasonStateNote, result.Monitor.State)
+		default:
+			result.FailureNote = fmt.Sprintf(failedStateNote, result.Monitor.State)
+		}
 	}
 	result.Provenance = s.newProvenance()
 	encoded, err = json.Marshal(result)
@@ -353,7 +375,7 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"global_expect": identity, "global_expect_updated_at": date,
 		"global_expect_options": variable, "is_leader": boolean, "is_ha_leader": boolean,
 		"local_expect": identity, "local_expect_updated_at": date, "orchestration_id": identity,
-		"orchestration_is_done": boolean, "session_id": identity, "state": identity,
+		"orchestration_is_done": boolean, "session_id": identity, "state": identity, "state_reason": {kind: "text", limit: 500},
 		"state_updated_at": date, "monitor_action_executed_at": date, "preserved": boolean, "updated_at": date,
 		"resources": mapOf(object(map[string]*instanceStatusShape{
 			"restart": object(map[string]*instanceStatusShape{"remaining": integer, "last_at": date}),

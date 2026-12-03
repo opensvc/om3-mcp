@@ -101,6 +101,9 @@ func RegisterObjectActionTools(registrar *Registrar, service *core.Service) erro
 			Description: "Move one OpenSVC svc object to another node: the daemon stops the instance where it runs and starts it on the destination, so the service is interrupted during the move unless it is migrated live. " +
 				"The destination is one exact node name, or, omitted, the first provisioned node where the service is not up, in placement order. A switch to the node already running the service changes nothing. " +
 				"The daemon refuses with 409 a switch with no provisioned destination, with the reason. " +
+				"From daemons of v3.0.0-rc51 on, a destination with a start_blocker no resync lifts, as a disk it does not have, or one no other node holds up to date, is refused at once with 409 and the reason, nothing stopped; list_object_resources with the destination node tells the blockers before the switch. " +
+				"Otherwise, before it stops the source, the daemon waits for the blockers of the destination a resync lifts, as a replicated disk not up to date, at most the start_timeout of the object, else its timeout, one hour by default, every other action on the object refused meanwhile. " +
+				"A wait that fails, past that time, on a destination failing to prepare or publishing no status, or on a blocker no resync lifts any more, leaves the service running where it was, in the monitor state wait destination failed: a second or so on a source up, which then goes back to idle, longer on a source in warn. The reason is an error in get_instance_logs of the source, or get_node_logs filtered on the orchestration_id. " +
 				objectActionFollowUp,
 			Annotations: actionAnnotations(true, false),
 		},

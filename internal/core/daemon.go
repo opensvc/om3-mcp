@@ -294,6 +294,12 @@ type clusterNodeArbitrator struct {
 	Weight int    `json:"weight"`
 }
 
+// clusterResourceStatus is what get_node_status reads of the status of a
+// resource of an instance in the cluster status: what would refuse its start.
+type clusterResourceStatus struct {
+	StartBlocker *ResourceStartBlocker `json:"start_blocker"`
+}
+
 type clusterStatusResponse struct {
 	Cluster struct {
 		Config struct {
@@ -353,12 +359,13 @@ type clusterStatusResponse struct {
 					LocalExpect    string `json:"local_expect"`
 				} `json:"monitor"`
 				Status *struct {
-					Availability string `json:"avail"`
-					Overall      string `json:"overall"`
-					Provisioned  string `json:"provisioned"`
-					FrozenAt     string `json:"frozen_at"`
-					FrozenScope  string `json:"frozen_scope"`
-					StoppedAt    string `json:"stopped_at"`
+					Availability string                           `json:"avail"`
+					Overall      string                           `json:"overall"`
+					Provisioned  string                           `json:"provisioned"`
+					FrozenAt     string                           `json:"frozen_at"`
+					FrozenScope  string                           `json:"frozen_scope"`
+					StoppedAt    string                           `json:"stopped_at"`
+					Resources    map[string]clusterResourceStatus `json:"resources"`
 				} `json:"status"`
 				Config *struct {
 					Scope       []string `json:"scope"`

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const maxNodeStatusConfiguredPeers = 200
@@ -31,13 +32,21 @@ type NodeStatus struct {
 }
 
 // maxNodeStatusInstances bounds the instances get_node_status gives,
-// maxNodeInstancePeers the other nodes of the scope of each, and
-// maxNodeStatusPeers the other nodes of all of them: the result stays under
-// about 256 KiB whatever the size of the cluster.
+// maxNodeInstancePeers the other nodes of the scope of each,
+// maxNodeStatusPeers the other nodes of all of them, maxPeerStartBlockers
+// the start blockers of the instance of one of them, maxNodeStatusBlockers
+// those of all of them, and maxPeerBlockerReasonBytes and maxPeerBlockerRIDBytes
+// the bytes of the reason and of the resource id of each, as JSON encodes
+// them: the result stays under 256 KiB whatever the size of the cluster and
+// the text of the daemon.
 const (
-	maxNodeStatusInstances = 200
-	maxNodeInstancePeers   = 50
-	maxNodeStatusPeers     = 400
+	maxNodeStatusInstances    = 200
+	maxNodeInstancePeers      = 50
+	maxNodeStatusPeers        = 400
+	maxPeerStartBlockers      = 5
+	maxNodeStatusBlockers     = 50
+	maxPeerBlockerReasonBytes = 240
+	maxPeerBlockerRIDBytes    = 64
 )
 
 // NodeHeldInstanceList is the instances one node holds, as the cluster status
@@ -49,6 +58,8 @@ type NodeHeldInstanceList struct {
 	Items          []NodeHeldInstance `json:"items" jsonschema:"the instances, sorted by object path"`
 	Truncated      bool               `json:"truncated" jsonschema:"whether instances were left out after 200; list_object_instances reads the others"`
 	PeersTruncated bool               `json:"peers_truncated" jsonschema:"whether the other nodes of some instances were left out, after 50 for one instance or 400 for all"`
+	// StartBlockersTruncated tells the blockers of the peers left out.
+	StartBlockersTruncated bool `json:"start_blockers_truncated" jsonschema:"whether start blockers of the peers were left out, after 5 for one peer or 50 for all: the start_blockers_truncated of each instance tells which; list_object_resources with the path and the node reads them all"`
 }
 
 // NodeHeldInstance is one instance of the node and what the cluster status
@@ -70,6 +81,9 @@ type NodeHeldInstance struct {
 	ScopeTotal     int                    `json:"scope_total" jsonschema:"the nodes of the object scope, this node included"`
 	Peers          []NodeHeldInstancePeer `json:"peers" jsonschema:"the other nodes of the scope, sorted by name"`
 	PeersTruncated bool                   `json:"peers_truncated,omitempty" jsonschema:"whether other nodes of the scope were left out"`
+	// StartBlockersTruncated tells the instances some peer of which may hold
+	// more blockers than given, or blockers not given at all.
+	StartBlockersTruncated bool `json:"start_blockers_truncated,omitempty" jsonschema:"whether start blockers of peers of this instance were left out: a peer giving no instance_start_blockers then proves nothing; list_object_resources with the path and the node reads them all"`
 }
 
 // NodeHeldInstancePeer is another node of the scope of an object: the facts
@@ -87,6 +101,19 @@ type NodeHeldInstancePeer struct {
 	InstanceFrozenScope  string `json:"instance_frozen_scope,omitempty" jsonschema:"what froze a frozen instance: object for a freeze of the object, instance for a freeze of this instance alone, or one frozen before the freeze of the object; absent when not frozen, or with a daemon that does not report it"`
 	InstanceStoppedAt    string `json:"instance_stopped_at,omitempty" jsonschema:"when the instance on that node was stopped on purpose; absent when it was not"`
 	InstanceMonitorState string `json:"instance_monitor_state,omitempty" jsonschema:"the monitor state of the instance on that node, such as idle or start failed"`
+	// InstanceStartBlockers are what would refuse a start of the resources
+	// of the instance on that node now. Only a switch reads them: it waits
+	// there for those a resync lifts, and is refused the others at once; a
+	// drain, a giveback or an ha failover does not wait for them.
+	InstanceStartBlockers []NodePeerStartBlocker `json:"instance_start_blockers,omitempty" jsonschema:"what would refuse a start of resources of the instance on that node now, those no resync lifts first, then by resource id; absent when nothing would, from daemons before v3.0.0-rc51, or when left out, which the start_blockers_truncated of the instance tells. Only switch_object reads them: it waits for those a resync lifts and is refused the others at once; a drain, a giveback or an ha failover does not wait for them, the start failing there"`
+}
+
+// NodePeerStartBlocker is what would refuse a start of one resource of the
+// instance of a peer now, its resource id and reason bounded.
+type NodePeerStartBlocker struct {
+	RID    string `json:"rid" jsonschema:"the resource id, at most 64 bytes as encoded in JSON, a cut one ending with …"`
+	Reason string `json:"reason" jsonschema:"what blocks the start, as the daemon says it, such as drbd r0 disk Outdated (peers: node-a Connected Established UpToDate), at most 240 bytes as encoded in JSON: a cut reason ends with …, and list_object_resources gives it whole"`
+	Resync bool   `json:"resync" jsonschema:"whether a resync from another node holding the data up to date lifts it: a switch_object to that node waits for that resync, and is refused at once when false or when no other node holds the data up to date"`
 }
 
 // NodeConfigFacts are node configuration values the node publishes in the
@@ -292,6 +319,7 @@ func nodeInstances(status clusterStatusResponse, nodeName string) *NodeHeldInsta
 	end := min(len(paths), maxNodeStatusInstances)
 	list := &NodeHeldInstanceList{Total: len(paths), Items: make([]NodeHeldInstance, 0, end), Truncated: end < len(paths)}
 	budget := maxNodeStatusPeers
+	blockerBudget := maxNodeStatusBlockers
 	for _, path := range paths[:end] {
 		instance := held[path]
 		item := NodeHeldInstance{Path: path, Kind: kinds[path], Peers: []NodeHeldInstancePeer{}}
@@ -326,7 +354,8 @@ func nodeInstances(status clusterStatusResponse, nodeName string) *NodeHeldInsta
 		var others []string
 		item.ScopeTotal, others = scopeNodes(scope, nodeName)
 		limit := min(len(others), maxNodeInstancePeers, budget)
-		item.Peers = nodeInstancePeers(status, path, others[:limit])
+		item.Peers, item.StartBlockersTruncated = nodeInstancePeers(status, path, others[:limit], &blockerBudget)
+		list.StartBlockersTruncated = list.StartBlockersTruncated || item.StartBlockersTruncated
 		item.PeersTruncated = limit < len(others)
 		list.PeersTruncated = list.PeersTruncated || item.PeersTruncated
 		budget -= limit
@@ -353,8 +382,10 @@ func scopeNodes(scope []string, nodeName string) (int, []string) {
 // nodeInstancePeers gives, for other nodes of the scope of an object, the
 // facts the daemon reads to start it there: whether the node reports and is
 // frozen, its monitor state, and the instance it holds, its availability,
-// provisioning, freeze, stop on purpose and monitor state.
-func nodeInstancePeers(status clusterStatusResponse, path string, names []string) []NodeHeldInstancePeer {
+// provisioning, freeze, stop on purpose, monitor state and start blockers,
+// those taken from budget. It says whether blockers were left out.
+func nodeInstancePeers(status clusterStatusResponse, path string, names []string, budget *int) ([]NodeHeldInstancePeer, bool) {
+	truncated := false
 	peers := make([]NodeHeldInstancePeer, 0, len(names))
 	for _, name := range names {
 		peer := NodeHeldInstancePeer{Node: name}
@@ -370,6 +401,9 @@ func nodeInstancePeers(status clusterStatusResponse, path string, names []string
 					peer.InstanceFrozenAt = setTimeOrEmpty(instance.Status.FrozenAt)
 					peer.InstanceFrozenScope = instance.Status.FrozenScope
 					peer.InstanceStoppedAt = setTimeOrEmpty(instance.Status.StoppedAt)
+					var left bool
+					peer.InstanceStartBlockers, left = peerStartBlockers(instance.Status.Resources, budget)
+					truncated = truncated || left
 				}
 				if instance.Monitor != nil {
 					peer.InstanceMonitorState = instance.Monitor.State
@@ -378,7 +412,81 @@ func nodeInstancePeers(status clusterStatusResponse, path string, names []string
 		}
 		peers = append(peers, peer)
 	}
-	return peers
+	return peers, truncated
+}
+
+// peerStartBlockers gives the start blockers of the resources of an
+// instance, those no resync lifts first, which refuse a switch, then by
+// resource id, at most maxPeerStartBlockers and what remains of budget,
+// which it takes them from, their resource ids and reasons bounded. It says
+// whether blockers were left out.
+func peerStartBlockers(resources map[string]clusterResourceStatus, budget *int) ([]NodePeerStartBlocker, bool) {
+	var rids []string
+	for rid, resource := range resources {
+		if resource.StartBlocker != nil {
+			rids = append(rids, rid)
+		}
+	}
+	if len(rids) == 0 {
+		return nil, false
+	}
+	sort.Slice(rids, func(i, j int) bool {
+		left, right := resources[rids[i]].StartBlocker.Resync, resources[rids[j]].StartBlocker.Resync
+		if left != right {
+			return !left
+		}
+		return rids[i] < rids[j]
+	})
+	limit := min(len(rids), maxPeerStartBlockers, *budget)
+	blockers := make([]NodePeerStartBlocker, 0, limit)
+	for _, rid := range rids[:limit] {
+		blocker := resources[rid].StartBlocker
+		blockers = append(blockers, NodePeerStartBlocker{
+			RID:    boundJSONText(rid, maxPeerBlockerRIDBytes),
+			Reason: boundJSONText(blocker.Reason, maxPeerBlockerReasonBytes),
+			Resync: blocker.Resync,
+		})
+	}
+	*budget -= limit
+	if len(blockers) == 0 {
+		blockers = nil
+	}
+	return blockers, limit < len(rids)
+}
+
+// boundJSONText keeps text whole when JSON encodes it in at most limit
+// bytes, quotes left out, and otherwise cuts it where the kept part and an
+// ending … fit: JSON writes <, >, & and U+2028 on six bytes, other runes on
+// up to four, so a bound in code points would not bound the result.
+func boundJSONText(text string, limit int) string {
+	cost := func(r rune) int {
+		switch {
+		case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t':
+			return 2
+		case r < 0x20 || r == '<' || r == '>' || r == '&' || r == 0x2028 || r == 0x2029:
+			return 6
+		case r == utf8.RuneError:
+			return 6
+		default:
+			return utf8.RuneLen(r)
+		}
+	}
+	total := 0
+	for _, r := range text {
+		total += cost(r)
+	}
+	if total <= limit {
+		return text
+	}
+	budget := limit - utf8.RuneLen('…')
+	used := 0
+	for index, r := range text {
+		if used+cost(r) > budget {
+			return text[:index] + "…"
+		}
+		used += cost(r)
+	}
+	return text
 }
 
 // setTimeOrEmpty keeps a daemon time that is set, and gives an empty string

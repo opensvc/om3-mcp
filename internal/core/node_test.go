@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -195,7 +196,9 @@ const nodeInstancesPayload = `{
 				"status": {"agent": "v3.0.0"},
 				"monitor": {"state": "idle"},
 				"instance": {
-					"test/svc/ha": {"status": {"avail": "down", "overall": "down", "provisioned": "false", "stopped_at": "2026-11-30T08:00:00Z", "frozen_at": "2026-11-30T07:00:00Z", "frozen_scope": "object"}, "monitor": {"state": "start failed"}}
+					"test/svc/ha": {"status": {"avail": "down", "overall": "down", "provisioned": "false", "stopped_at": "2026-11-30T08:00:00Z", "frozen_at": "2026-11-30T07:00:00Z", "frozen_scope": "object",
+						"resources": {"ip#1": {"status": "down"}, "disk#2": {"status": "stdby up", "start_blocker": {"reason": "drbd r1 disk Diskless", "path": "test/vol/data"}}, "disk#1": {"status": "stdby up", "start_blocker": {"reason": "drbd r0 disk Outdated", "resync": true}}}},
+						"monitor": {"state": "start failed"}}
 				}
 			}
 		},
@@ -243,7 +246,7 @@ func TestReadNodeStatusGivesItsInstancesAndTheirPeers(t *testing.T) {
 		t.Fatalf("read node status: %v", err)
 	}
 	list := status.Instances
-	if list == nil || list.Total != 5 || list.Count != 5 || list.Truncated || list.PeersTruncated {
+	if list == nil || list.Total != 5 || list.Count != 5 || list.Truncated || list.PeersTruncated || list.StartBlockersTruncated {
 		t.Fatalf("instances = %+v", list)
 	}
 	items := map[string]NodeHeldInstance{}
@@ -283,11 +286,12 @@ func TestReadNodeStatusGivesItsInstancesAndTheirPeers(t *testing.T) {
 		{Node: "node-b", Reported: true, NodeFrozenAt: "2026-12-01T09:00:00Z", NodeFrozenScope: "cluster", NodeMonitorState: "idle",
 			InstanceAvailability: "up", InstanceProvisioned: "true", InstanceMonitorState: "idle"},
 		{Node: "node-c", Reported: true, NodeMonitorState: "idle",
-			InstanceAvailability: "down", InstanceProvisioned: "false", InstanceFrozenAt: "2026-11-30T07:00:00Z", InstanceFrozenScope: "object", InstanceStoppedAt: "2026-11-30T08:00:00Z", InstanceMonitorState: "start failed"},
+			InstanceAvailability: "down", InstanceProvisioned: "false", InstanceFrozenAt: "2026-11-30T07:00:00Z", InstanceFrozenScope: "object", InstanceStoppedAt: "2026-11-30T08:00:00Z", InstanceMonitorState: "start failed",
+			InstanceStartBlockers: []NodePeerStartBlocker{{RID: "disk#2", Reason: "drbd r1 disk Diskless"}, {RID: "disk#1", Reason: "drbd r0 disk Outdated", Resync: true}}},
 		{Node: "node-d"},
 	}
 	for i, peer := range ha.Peers {
-		if peer != want[i] {
+		if !reflect.DeepEqual(peer, want[i]) {
 			t.Errorf("peer %d = %+v, want %+v", i, peer, want[i])
 		}
 	}
@@ -304,6 +308,9 @@ func TestReadNodeStatusGivesItsInstancesAndTheirPeers(t *testing.T) {
 		if strings.Contains(string(encoded), unfrozen) {
 			t.Errorf("%s = %s, holds %s while not frozen", name, encoded, unfrozen)
 		}
+		if name == "peer node-b" && strings.Contains(string(encoded), "start_blockers") {
+			t.Errorf("%s = %s, holds start blockers while its instance has none", name, encoded)
+		}
 	}
 }
 
@@ -316,10 +323,18 @@ func nodeInstancesFleet(count, nodes int) string {
 	}
 	scope := strings.Join(names, ",")
 	var instances, peerInstances []string
+	// Every peer instance holds more blockers than one peer gives, each of
+	// a resource id and a reason longer than their bounds, of the rune JSON
+	// writes on the most bytes.
+	var resources []string
+	for i := range maxPeerStartBlockers + 1 {
+		resources = append(resources, fmt.Sprintf(`"disk#%d-%s": {"status": "stdby down", "start_blocker": {"reason": %q, "resync": true, "path": "namespace/vol/volume-name"}}`, i, strings.Repeat("<", 20), strings.Repeat("<", maxPeerBlockerReasonBytes)))
+	}
+	blockers := strings.Join(resources, ",")
 	for i := range count {
 		path := fmt.Sprintf("namespace-%03d/svc/service-%03d", i, i)
 		instances = append(instances, fmt.Sprintf(`%q: {"status": {"avail": "up", "overall": "up", "provisioned": "true", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "instance", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed", "global_expect": "placed", "local_expect": "started"}, "config": {"scope": [%s], "orchestrate": "ha", "topology": "failover"}}`, path, scope))
-		peerInstances = append(peerInstances, fmt.Sprintf(`%q: {"status": {"avail": "stdby down", "overall": "stdby down", "provisioned": "mixed", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "instance", "stopped_at": "2026-12-01T09:00:00Z"}, "monitor": {"state": "start failed"}}`, path))
+		peerInstances = append(peerInstances, fmt.Sprintf(`%q: {"status": {"avail": "stdby down", "overall": "stdby down", "provisioned": "mixed", "frozen_at": "2026-12-01T09:00:00Z", "frozen_scope": "instance", "stopped_at": "2026-12-01T09:00:00Z", "resources": {%s}}, "monitor": {"state": "start failed"}}`, path, blockers))
 	}
 	var nodeEntries []string
 	for i, name := range names {
@@ -358,6 +373,128 @@ func TestReadNodeStatusBoundsThePeersOfOneInstance(t *testing.T) {
 	}
 }
 
+// A peer gives at most maxPeerStartBlockers blockers, sorted by resource id,
+// each reason bounded, the list saying blockers were left out.
+func TestReadNodeStatusBoundsTheStartBlockersOfAPeer(t *testing.T) {
+	service := New(&fakeJSONGetter{t: t, payload: nodeInstancesFleet(1, 2)})
+	status, err := service.ReadNodeStatus(context.Background(), "node-000-xxxxxxxxxxxx", true)
+	if err != nil {
+		t.Fatalf("read node status: %v", err)
+	}
+	peer := status.Instances.Items[0].Peers[0]
+	if len(peer.InstanceStartBlockers) != maxPeerStartBlockers || !status.Instances.StartBlockersTruncated {
+		t.Fatalf("peer blockers %d, truncated %v", len(peer.InstanceStartBlockers), status.Instances.StartBlockersTruncated)
+	}
+	first := peer.InstanceStartBlockers[0]
+	encoded, err := json.Marshal(first)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.HasPrefix(first.RID, "disk#0-<") || !strings.HasSuffix(first.RID, "…") || !first.Resync || !strings.HasSuffix(first.Reason, "…") ||
+		len(encoded) > len(`{"rid":"","reason":"","resync":true}`)+maxPeerBlockerRIDBytes+maxPeerBlockerReasonBytes {
+		t.Errorf("first blocker = %s, want disk#0 with its resource id and reason bounded", encoded)
+	}
+	if !status.Instances.Items[0].StartBlockersTruncated {
+		t.Errorf("instance = %+v, want its blockers told cut", status.Instances.Items[0])
+	}
+}
+
+// nodeBlockersFleet is a cluster of node-a, holding count services of a
+// scope of node-a and node-b, and node-b, whose instance of each holds
+// blockers start blockers.
+func nodeBlockersFleet(count, blockers int) string {
+	var held, peer []string
+	for i := range count {
+		path := fmt.Sprintf("ns/svc/s%03d", i)
+		held = append(held, fmt.Sprintf(`%q: {"status": {"avail": "up"}, "monitor": {"state": "idle"}, "config": {"scope": ["node-a", "node-b"], "orchestrate": "ha", "topology": "failover"}}`, path))
+		var resources []string
+		for j := range blockers {
+			resources = append(resources, fmt.Sprintf(`"disk#%d": {"status": "stdby up", "start_blocker": {"reason": "drbd r%d disk Outdated", "resync": true}}`, j, j))
+		}
+		peer = append(peer, fmt.Sprintf(`%q: {"status": {"avail": "stdby up", "resources": {%s}}, "monitor": {"state": "idle"}}`, path, strings.Join(resources, ",")))
+	}
+	return `{"cluster": {"config": {"nodes": ["node-a", "node-b"]}, "node": {
+		"node-a": {"status": {"agent": "v3"}, "monitor": {"state": "idle"}, "instance": {` + strings.Join(held, ",") + `}},
+		"node-b": {"status": {"agent": "v3"}, "monitor": {"state": "idle"}, "instance": {` + strings.Join(peer, ",") + `}}}}}`
+}
+
+// The budget of the blockers of all the peers: spent, the instances past it
+// tell theirs cut, a peer giving none then proving nothing; spent in part,
+// the last peer gives what remains; exactly spent, nothing is told cut.
+func TestReadNodeStatusSpendsTheBudgetOfTheStartBlockers(t *testing.T) {
+	for _, test := range []struct {
+		name                    string
+		count, blockers         int
+		given, cutFrom, lastGot int
+	}{
+		{name: "spent", count: 60, blockers: 1, given: maxNodeStatusBlockers, cutFrom: maxNodeStatusBlockers, lastGot: 0},
+		{name: "spent in part", count: 17, blockers: 3, given: maxNodeStatusBlockers, cutFrom: 16, lastGot: 2},
+		{name: "exactly spent", count: 10, blockers: maxPeerStartBlockers, given: maxNodeStatusBlockers, cutFrom: 10, lastGot: maxPeerStartBlockers},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			status, err := New(&fakeJSONGetter{t: t, payload: nodeBlockersFleet(test.count, test.blockers)}).ReadNodeStatus(context.Background(), "node-a", true)
+			if err != nil {
+				t.Fatalf("read node status: %v", err)
+			}
+			given := 0
+			for i, item := range status.Instances.Items {
+				got := len(item.Peers[0].InstanceStartBlockers)
+				given += got
+				if item.StartBlockersTruncated != (i >= test.cutFrom) {
+					t.Errorf("instance %d: %d blockers, told cut %v", i, got, item.StartBlockersTruncated)
+				}
+			}
+			last := status.Instances.Items[len(status.Instances.Items)-1]
+			if given != test.given || len(last.Peers[0].InstanceStartBlockers) != test.lastGot || status.Instances.StartBlockersTruncated != (test.cutFrom < test.count) {
+				t.Errorf("%d blockers given, the last instance %d, the list told cut %v", given, len(last.Peers[0].InstanceStartBlockers), status.Instances.StartBlockersTruncated)
+			}
+		})
+	}
+}
+
+// An instance whose first peer has blockers cut tells it, though its last
+// peer has none.
+func TestReadNodeStatusTellsTheBlockersOfAnyPeerCut(t *testing.T) {
+	var resources []string
+	for j := range maxPeerStartBlockers + 1 {
+		resources = append(resources, fmt.Sprintf(`"disk#%d": {"start_blocker": {"reason": "drbd r%d disk Outdated", "resync": true}}`, j, j))
+	}
+	payload := `{"cluster": {"config": {"nodes": ["node-a", "node-b", "node-c"]}, "node": {
+		"node-a": {"status": {"agent": "v3"}, "instance": {"ns/svc/s": {"status": {"avail": "up"}, "config": {"scope": ["node-a", "node-b", "node-c"]}}}},
+		"node-b": {"status": {"agent": "v3"}, "instance": {"ns/svc/s": {"status": {"avail": "stdby up", "resources": {` + strings.Join(resources, ",") + `}}}}},
+		"node-c": {"status": {"agent": "v3"}, "instance": {"ns/svc/s": {"status": {"avail": "stdby up", "resources": {"ip#1": {}}}}}}}}}`
+	status, err := New(&fakeJSONGetter{t: t, payload: payload}).ReadNodeStatus(context.Background(), "node-a", true)
+	if err != nil {
+		t.Fatalf("read node status: %v", err)
+	}
+	item := status.Instances.Items[0]
+	if len(item.Peers) != 2 || len(item.Peers[0].InstanceStartBlockers) != maxPeerStartBlockers || item.Peers[1].InstanceStartBlockers != nil || !item.StartBlockersTruncated {
+		t.Errorf("instance = %+v, want node-b cut and told so", item)
+	}
+}
+
+// A text is kept whole up to its bound in bytes as JSON encodes it, and cut
+// with … past it, whatever runes it holds.
+func TestBoundJSONText(t *testing.T) {
+	for _, text := range []string{
+		strings.Repeat("a", 240), strings.Repeat("a", 241), strings.Repeat("<", 40), strings.Repeat("<", 41),
+		strings.Repeat("😀", 60), strings.Repeat("😀", 61), strings.Repeat(`"`, 120), strings.Repeat(`"`, 121), "\u2028\u2029&>",
+	} {
+		bounded := boundJSONText(text, 240)
+		if text == strings.Repeat("a", 241) && bounded != strings.Repeat("a", 237)+"…" {
+			t.Errorf("241 ASCII runes bounded to %q, want 237 and …, 240 bytes", bounded)
+		}
+		encoded, err := json.Marshal(bounded)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		whole, _ := json.Marshal(text)
+		if len(encoded)-2 > 240 || (len(whole)-2 <= 240) != (bounded == text) || (bounded != text && (!strings.HasSuffix(bounded, "…") || len(encoded)-2 < 240-6-len("…"))) {
+			t.Errorf("%q: bounded to %d bytes, %q", text[:min(len(text), 12)], len(encoded)-2, bounded[max(0, len(bounded)-8):])
+		}
+	}
+}
+
 // The worst case, 200 instances of a scope of 60 nodes, every field set: the
 // budget of the peers keeps the result small for the agent.
 func TestReadNodeStatusBoundsItsSize(t *testing.T) {
@@ -376,6 +513,15 @@ func TestReadNodeStatusBoundsItsSize(t *testing.T) {
 	}
 	if peers != maxNodeStatusPeers || !status.Instances.PeersTruncated || len(encoded) > 256*1024 {
 		t.Errorf("peers %d (want %d), truncated %v, %d bytes (want at most 256 KiB)", peers, maxNodeStatusPeers, status.Instances.PeersTruncated, len(encoded))
+	}
+	blockers := 0
+	for _, item := range status.Instances.Items {
+		for _, peer := range item.Peers {
+			blockers += len(peer.InstanceStartBlockers)
+		}
+	}
+	if blockers != maxNodeStatusBlockers || !status.Instances.StartBlockersTruncated {
+		t.Errorf("start blockers %d (want %d), truncated %v", blockers, maxNodeStatusBlockers, status.Instances.StartBlockersTruncated)
 	}
 	t.Logf("worst case: %d bytes", len(encoded))
 }
