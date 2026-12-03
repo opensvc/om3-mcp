@@ -301,13 +301,18 @@ func (s *Service) ReadNodeStatus(ctx context.Context, nodeName string, instances
 // publishes, with what the cluster status tells of their object and of the
 // other nodes of its scope. The object record gives the orchestration, the
 // topology and the scope, the instance configuration each one the record
-// lacks. Facts only: whether an object can run elsewhere is left to the
-// reader.
+// lacks. An instance publishing no configuration, monitor nor status is left
+// out: the daemon keeps one so, all null, for each object deleted, which is
+// no instance. Facts only: whether an object can run elsewhere is left to
+// the reader.
 func nodeInstances(status clusterStatusResponse, nodeName string) *NodeHeldInstanceList {
 	held := status.Cluster.Node[nodeName].Instance
 	kinds := make(map[string]string, len(held))
 	paths := make([]string, 0, len(held))
-	for path := range held {
+	for path, instance := range held {
+		if instance.Config == nil && instance.Monitor == nil && instance.Status == nil {
+			continue
+		}
 		reference, err := parseClusterObjectReference(path)
 		if err != nil || !slices.Contains(instanceActionKinds, reference.Kind) {
 			continue

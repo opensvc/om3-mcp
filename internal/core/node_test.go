@@ -169,6 +169,7 @@ const nodeInstancesPayload = `{
 						"monitor": {"state": "idle", "global_expect": "none", "local_expect": "none"},
 						"config": {"scope": ["node-a"], "orchestrate": "ha", "topology": "failover"}
 					},
+					"test/svc/deleted": {"config": null, "monitor": null, "status": null},
 					"test/svc/flex": {
 						"status": {"avail": "up", "overall": "up", "provisioned": "true"},
 						"monitor": {"state": "idle"},
@@ -256,7 +257,7 @@ func TestReadNodeStatusGivesItsInstancesAndTheirPeers(t *testing.T) {
 		paths = append(paths, item.Path)
 	}
 	if strings.Join(paths, " ") != "foo test/svc/alone test/svc/flex test/svc/ha test/vol/data" {
-		t.Errorf("paths = %v, want the svc and vol sorted, every other kind and node-b's own left out", paths)
+		t.Errorf("paths = %v, want the svc and vol sorted, every other kind, the instance of a deleted object, all null, and node-b's own left out", paths)
 	}
 	if items["foo"].Kind != "svc" || items["test/vol/data"].Kind != "vol" || items["test/svc/ha"].Kind != "svc" {
 		t.Errorf("kinds: foo %q, data %q, ha %q", items["foo"].Kind, items["test/vol/data"].Kind, items["test/svc/ha"].Kind)
