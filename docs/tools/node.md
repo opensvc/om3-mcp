@@ -220,7 +220,10 @@ whether any was: a peer of such an instance giving no
 with the path and the node reads them all. The `reason` is bounded to 240
 bytes and the `rid` to 64, as JSON encodes them, a cut one ending with `…`:
 the result stays under 256 KiB, whatever the text of the daemon. In `instances`, a time the daemon publishes as the zero time, and an
-empty field, are left out. All of it comes from the same cluster status, with
+empty field, are left out, and so is an instance with no configuration,
+monitor nor status: the daemon keeps one so, all null, in the cluster status
+for each object deleted (seen on dev5 at v3.0.0-rc73), which is no instance
+and is not counted in `total`. All of it comes from the same cluster status, with
 no request more. The MCP computes no verdict: whether an object has another
 node to run on is for the reader to tell from these facts, before a drain or a
 reboot of the node, rather than from one `list_object_instances` per object.
