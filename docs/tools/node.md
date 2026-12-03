@@ -200,10 +200,26 @@ reads to start the object there: whether the node publishes a status
 (`reported`), when and by what it was frozen (`node_frozen_at`,
 `node_frozen_scope`), its `node_monitor_state`, and the instance it holds,
 `instance_availability`, `instance_provisioned`, `instance_frozen_at`,
-`instance_frozen_scope`, `instance_stopped_at` and `instance_monitor_state`,
-absent when it holds none. The peers are limited to 50 for one instance and
-400 for all, `peers_truncated` telling those cut: the result stays under about
-256 KiB. In `instances`, a time the daemon publishes as the zero time, and an
+`instance_frozen_scope`, `instance_stopped_at`, `instance_monitor_state`
+and `instance_start_blockers`, absent when it holds none. The start blockers,
+from v3.0.0-rc51, are what would refuse a start of resources of the instance
+there now, each with its `rid`, its `reason` and `resync`. Only
+`switch_object` reads them (`daemon/imon/wait_destination.go`): it waits
+there for a blocker a resync lifts, another node holding the data up to date,
+and is refused at once a destination with another one. A drain, a giveback or
+an ha failover does not wait for them, the start failing on that node. The
+object holding a blocked volume resource, which relays the blocker of its
+volume, is read with `list_object_resources`.
+
+The peers are limited to 50 for one instance and 400 for all,
+`peers_truncated` telling those cut. The start blockers are limited to 5 for
+one peer and 50 for all, those no resync lifts first, then by resource id;
+`start_blockers_truncated` of the instance tells those cut, and of the list
+whether any was: a peer of such an instance giving no
+`instance_start_blockers` then proves nothing, and `list_object_resources`
+with the path and the node reads them all. The `reason` is bounded to 240
+bytes and the `rid` to 64, as JSON encodes them, a cut one ending with `…`:
+the result stays under 256 KiB, whatever the text of the daemon. In `instances`, a time the daemon publishes as the zero time, and an
 empty field, are left out. All of it comes from the same cluster status, with
 no request more. The MCP computes no verdict: whether an object has another
 node to run on is for the reader to tell from these facts, before a drain or a

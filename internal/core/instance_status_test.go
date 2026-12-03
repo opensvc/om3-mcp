@@ -89,7 +89,7 @@ func TestGetInstanceStatus(t *testing.T) {
 			t.Errorf("output missing %s: %s", want, encoded)
 		}
 	}
-	for _, notWant := range []string{"must-not-survive", `"checksum":`, `"is_preserved":`, `"frozen_scope":`, `"start_blocker":`, `"config_error":`} {
+	for _, notWant := range []string{"must-not-survive", `"checksum":`, `"is_preserved":`, `"frozen_scope":`, `"start_blocker":`, `"config_error":`, `"state_reason":`} {
 		if strings.Contains(string(encoded), notWant) {
 			t.Errorf("output contains unexpected field or value %q", notWant)
 		}
@@ -224,6 +224,7 @@ func TestGetInstanceStatusRejectsMalformedDaemonData(t *testing.T) {
 		"blocker of a text":     strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","start_blocker":"blocked",`, 1),
 		"wrong config error":    strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","config_error":{},`, 1),
 		"wrong frozen scope":    strings.Replace(instanceStatusPayload, `"frozen_at":null,`, `"frozen_at":null,"frozen_scope":1,`, 1),
+		"wrong state reason":    strings.Replace(instanceStatusPayload, `"state":"future-state"`, `"state":"future-state","state_reason":[]`, 1),
 	}
 	for name, payload := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -472,6 +473,54 @@ func TestGetInstanceStatusRejectsJSONComplexityAndOutputBudget(t *testing.T) {
 				t.Errorf("got error %v, want %q", err, wantError)
 			}
 		})
+	}
+}
+
+// A switch failed before it stopped its source points to the blockers of
+// the destination, and a failure whose reason the monitor keeps names it.
+func TestGetInstanceStatusTellsWhereTheCauseOfAFailureIs(t *testing.T) {
+	for _, test := range []struct {
+		state, reason, want, notWant string
+	}{
+		{state: "wait destination failed", want: "list_object_resources", notWant: "state_reason"},
+		{state: "wait destination failed", reason: "dest node-b disk#1: drbd r0 disk Diskless", want: "list_object_resources with this path gives the start_blocker of the resources on each node; monitor.state_reason"},
+		{state: "wait affinity failed", reason: "hard affinity with prod/svc/db: not up, and not coming up", want: "has its reason in monitor.state_reason", notWant: "keeps no error message"},
+		{state: "start failed", want: "get_instance_logs", notWant: "state_reason"},
+	} {
+		monitor := `"state":"` + test.state + `"`
+		if test.reason != "" {
+			monitor += `,"state_reason":"` + test.reason + `"`
+		}
+		payload := strings.Replace(instanceStatusPayload, `"state":"future-state"`, monitor, 1)
+		client := &recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: payload}
+		result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+		if err != nil {
+			t.Fatalf("%s: %v", test.state, err)
+		}
+		if result.Monitor.StateReason != test.reason {
+			t.Errorf("state %q: reason %q, want %q", test.state, result.Monitor.StateReason, test.reason)
+		}
+		if !strings.Contains(result.FailureNote, test.want) || (test.notWant != "" && strings.Contains(result.FailureNote, test.notWant)) {
+			t.Errorf("state %q, reason %q: note %q, want %q in it and not %q", test.state, test.reason, result.FailureNote, test.want, test.notWant)
+		}
+		if strings.Contains(test.state, "destination") != strings.Contains(result.FailureNote, "still runs") {
+			t.Errorf("state %q: note %q", test.state, result.FailureNote)
+		}
+	}
+}
+
+// The reason of a failure state is bounded as get_object_status bounds it,
+// the shortening recorded.
+func TestGetInstanceStatusBoundsTheStateReason(t *testing.T) {
+	payload := strings.Replace(instanceStatusPayload, `"state":"future-state"`, `"state":"wait affinity failed","state_reason":"`+strings.Repeat("r", 501)+`"`, 1)
+	client := &recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: payload}
+	result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	want := []InstanceTruncation{{Path: "/monitor/state_reason", Kind: "text", OriginalCount: 501, ReturnedCount: 500}}
+	if result.Monitor.StateReason != strings.Repeat("r", 499)+"…" || !reflect.DeepEqual(result.Truncations, want) {
+		t.Errorf("reason of %d code points, truncations %+v", len([]rune(result.Monitor.StateReason)), result.Truncations)
 	}
 }
 

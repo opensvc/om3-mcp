@@ -111,7 +111,24 @@ To follow an action, pass its `orchestration_id` to
   migrates the service live when its resources allow it, and otherwise
   switches it by a stop and a start. A switch to the node already running the
   service changes nothing; the daemon answers 409 when no provisioned node can
-  receive it.
+  receive it. From v3.0.0-rc51, a destination with a `start_blocker` no
+  resync lifts, as a disk it does not have, or one no other node holds up to
+  date, is refused at once, 409 with the reason, nothing stopped. Otherwise,
+  before it stops the source, the daemon waits for the blockers of the
+  destination a resync lifts, as a replicated disk not up to date, at most the
+  `start_timeout` of the object, else its `timeout`, one hour by default,
+  every other action on the object refused meanwhile. A wait that fails,
+  past that time, on a destination failing to prepare or publishing no
+  status, or on a blocker no resync lifts any more, leaves the service
+  running where it was, in the monitor state `wait destination failed`: about
+  a second on a source `up`, which then goes back to idle
+  (`resumeIdleAfterOrchestration`), longer on a source in `warn`. The reason
+  is an error in `get_instance_logs` of the source, or `get_node_logs`
+  filtered on the `orchestration_id`. The description says so, and that
+  `list_object_resources` with the destination node tells the blockers before
+  the switch. Both cases were played on dev5 (v3.0.0-rc73) with a drbd
+  resource: `Diskless` on the destination was refused at once; `Outdated`,
+  its replication cut, was accepted, waited 30 seconds, and failed.
 - `giveback_object` moves the running instances of the service to the nodes
   its placement policy ranks first. A service already on its preferred nodes
   is left as it is.

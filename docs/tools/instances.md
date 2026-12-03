@@ -37,6 +37,19 @@ cause, a command not found, a device missing or an image not pulled, is in the
 logs of the instance. `get_instance_status` then adds `failure_note`, which
 names `get_instance_logs` for that path and node.
 
+`wait destination failed` is the one failure whose cause is elsewhere: a
+switch whose destination was not ready to start, as a wait for a resync past
+the start timeout of the object, failed before it stopped this instance,
+which still runs as it was. Its `failure_note` says so, and names
+`get_instance_logs`, where the reason is an error, and
+`list_object_resources`, which gives the `start_blocker` of the resources on
+each node, and `state_reason` when the monitor keeps one. On a source `up`,
+the state lasts only until the orchestration ends, about a second: the logs
+keep the reason. When the monitor keeps the reason of a failure,
+`state_reason`, as `hard affinity with test/svc/dep: not up, and not coming
+up` for `wait affinity failed`, the note sends to it rather than saying the
+state keeps no message.
+
 ## Tools
 
 ### `get_instance_status`
@@ -285,6 +298,7 @@ the optional `resources`, `parents`, and `children` maps.
 | `orchestration_id`, `session_id` | Reported UUID strings, including zero UUIDs |
 | `orchestration_is_done` | Reported orchestration completion flag |
 | `state`, `state_updated_at` | Exact monitor state and its date, or `null` for the date |
+| `state_reason` | Why the instance is in a failure state the state alone does not say, as the object a wait for a hard affinity gave up on, at most 500 code points as in `get_object_status`; absent otherwise, and from daemons before v3.0.0-rc66 |
 | `monitor_action_executed_at` | Last monitor action date, or `null` |
 | `preserved` | Reported preserved flag |
 | `updated_at` | Monitor publication date, or `null` |
