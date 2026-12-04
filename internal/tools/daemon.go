@@ -110,7 +110,7 @@ func RegisterDaemonTools(registrar *Registrar, service *core.Service) error {
 			Title: "List DNS records",
 			Description: "List the records of the cluster DNS zone one OpenSVC daemon serves, built from the instance status of the cluster: object names, node affine names, resource names, service and reverse records. " +
 				"An object name resolves only to the addresses serving the object, while node affine names are published whatever the instance state. " +
-				"Reports the zone as the daemon builds it, without checking resolution. Requires root access to the daemon endpoint.",
+				"Reports the zone as the daemon builds it, without checking resolution: whether the daemon serves it, complete, and on which address, is in the DNS subsystem of get_node_status. Requires root access to the daemon endpoint.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ListDNSRecordsInput) (*mcp.CallToolResult, ListDNSRecordsOutput, error) {

@@ -253,7 +253,9 @@ cluster and from `cluster.dns`, and keeps it current as the status changes:
 the zones of two nodes normally match. The dump is the zone as built, whether
 or not a nameserver serves it. A zone without `SOA` and `NS` records means
 `cluster.dns` declares no nameserver; the DNS subsystem state and its
-nameservers are reported by `get_node_status`.
+nameservers are reported by `get_node_status`, with, from v3.0.0-rc76, when
+the zones were complete (`completed_at`), the address the daemon bound to
+serve them (`primary`) and its bind error (`primary_error`).
 
 The zone of a cluster `<cluster>` holds, for each address an instance resource
 reports:
