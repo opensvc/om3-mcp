@@ -275,6 +275,7 @@ configuration fields are optional.
 | `start_timeout` | How long a start may take, in nanoseconds: `start_timeout` of the configuration, else its `timeout`, one hour by default. A switch waits at most the `start_timeout` of the instance on the node running the service for its destination before it stops it; from v3.0.0-rc51 |
 | `wait_syncs_timeout` | How long a stop or a switch waits for the syncs running on the instance, in nanoseconds, ten minutes by default; from v3.0.0-rc42 |
 | `provision_disabled`, `unprovision_disabled` | `true` for `provision=false`, `unprovision=false`: the resources are the sysadmin's to make, or to free, an orchestration doing it refused upfront where the instance is not yet provisioned, or freed, and the objects used kept from a purge or a delete where the instance is provisioned; from v3.0.0-rc63 |
+| `datastore`, `registry`, `store` | What the configuration of an object holding keys says of it, as `get_object_status` gives it, the URL of a store without its credentials, bounded to 1024 code points as `registry.server` and `username`, a cut reported in `truncations`; from v3.0.0-rc74 |
 | `uses` | The objects the object uses, as the node evaluates the configuration, sorted: the cfg, sec and usr datastores its resources read, a datastore named by a pattern being the pattern, the vol objects of its volumes, and with later daemons registry, store, network, array and pool objects; from v3.0.0-rc63 |
 
 The two timeouts are given with their default when unset. They are absent

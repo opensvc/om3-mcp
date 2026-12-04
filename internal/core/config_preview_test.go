@@ -326,6 +326,32 @@ func TestPreviewObjectConfigUpdateHidesSecrets(t *testing.T) {
 	}
 }
 
+// The current url of a store is read without its credentials: the preview
+// gives it so, and does not compute a result from it.
+func TestPreviewObjectConfigUpdateRedactsTheURLOfAStore(t *testing.T) {
+	client := &previewClient{object: "system/store/backup", items: []daemonObjectConfigItem{
+		{Keyword: "url", Value: "s3://AKIA:secret@s3.example/bucket"},
+	}}
+	preview, err := New(client).PreviewObjectConfigUpdate(t.Context(), UpdateObjectConfigOptions{Path: "system/store/backup", Set: []string{"url+=/sub"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := changeOf(t, preview, "url")
+	if change.Before == nil || *change.Before != "s3://s3.example/bucket" || change.After != nil || change.AfterComputedByMCP || !slices.Contains(change.NoteKeys, "current_redacted") {
+		t.Fatalf("change = %+v", change)
+	}
+	data, _ := json.Marshal(preview)
+	if strings.Contains(string(data), "secret") || strings.Contains(string(data), "AKIA") {
+		t.Fatalf("preview exposes a credential: %s", data)
+	}
+	// The keys of a store are secrets as those of a sec.
+	client = &previewClient{object: "system/store/backup"}
+	preview, err = New(client).PreviewObjectConfigUpdate(t.Context(), UpdateObjectConfigOptions{Path: "system/store/backup", Set: []string{"data.password=x"}})
+	if err != nil || changeOf(t, preview, "data.password").Note != secretNote.text || len(client.reads) != 0 {
+		t.Fatalf("data key = %+v, %v, reads %v", preview, err, client.reads)
+	}
+}
+
 func TestPreviewCountsTheSecretsOfADeletedSection(t *testing.T) {
 	client := &previewClient{object: "cluster", items: []daemonObjectConfigItem{
 		{Keyword: "cluster.secret", Value: "s3cret"},

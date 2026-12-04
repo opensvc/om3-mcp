@@ -217,3 +217,98 @@ func TestGetObjectConfigLeavesOutTheSecretKeywords(t *testing.T) {
 		t.Fatalf("a secret was returned: %s", out)
 	}
 }
+
+// The keys of a registry, a store and an array are secrets as those of a
+// sec, and the url of a store is given without its credentials, before it is
+// bounded, in a store object and in a store#<name> section of the cluster.
+func TestGetObjectConfigLeavesOutTheCredentialsOfAStore(t *testing.T) {
+	longPassword := strings.Repeat("7", 70000)
+	for _, test := range []struct {
+		name, path, endpoint, payload string
+		want, absent                  []string
+		omitted                       int
+	}{
+		{name: "store", path: "system/store/backup", endpoint: "/api/object/path/system/store/backup/config", omitted: 1,
+			payload: `{"kind":"KeywordList","items":[
+				{"object":"system/store/backup","node":"","keyword":"data.password","value":"crypt:AAAA","evaluated_as":""},
+				{"object":"system/store/backup","node":"","keyword":"url","value":"ftp://backup:hunter2@ftp.example/srv?k=s3cr3t","evaluated_as":""},
+				{"object":"system/store/backup","node":"dev5n1","keyword":"url@dev5n1","value":"backup:hunter2@sftp.example:/srv","evaluated_as":""},
+				{"object":"system/store/backup","node":"","keyword":"type","value":"plakar","evaluated_as":""}]}`,
+			want: []string{`{"keyword":"type","value":"plakar","node":"","value_truncated":false}`,
+				`{"keyword":"url","value":"ftp://ftp.example/srv","node":"","value_truncated":false,"value_redacted":true}`,
+				`{"keyword":"url@dev5n1","value":"…","node":"dev5n1","value_truncated":false,"value_redacted":true}`},
+			absent: []string{"hunter2", "s3cr3t", "crypt:", "data.password"}},
+		{name: "plain store URL", path: "system/store/local", endpoint: "/api/object/path/system/store/local/config",
+			payload: `{"kind":"KeywordList","items":[{"object":"system/store/local","node":"","keyword":"DEFAULT.url","value":"/srv/plakar","evaluated_as":""}]}`,
+			want:    []string{`{"keyword":"DEFAULT.url","value":"/srv/plakar","node":"","value_truncated":false}`}},
+		{name: "credentials past the bound", path: "system/store/long", endpoint: "/api/object/path/system/store/long/config",
+			payload: `{"kind":"KeywordList","items":[{"object":"system/store/long","node":"","keyword":"url","value":"s3://u:` + longPassword + `@s3.example/b","evaluated_as":""}]}`,
+			want:    []string{`"value":"s3://s3.example/b"`}, absent: []string{"777"}},
+		{name: "registry", path: "system/registry/hub", endpoint: "/api/object/path/system/registry/hub/config", omitted: 2,
+			payload: `{"kind":"KeywordList","items":[
+				{"object":"system/registry/hub","node":"","keyword":"data.password","value":"crypt:AAAA","evaluated_as":""},
+				{"object":"system/registry/hub","node":"","keyword":"data.username","value":"crypt:BBBB","evaluated_as":""},
+				{"object":"system/registry/hub","node":"","keyword":"server","value":"registry.example.com","evaluated_as":""}]}`,
+			want: []string{`"value":"registry.example.com"`}, absent: []string{"crypt:", "value_redacted"}},
+		{name: "array", path: "system/array/bay", endpoint: "/api/object/path/system/array/bay/config", omitted: 1,
+			payload: `{"kind":"KeywordList","items":[{"object":"system/array/bay","node":"","keyword":"data.password","value":"crypt:AAAA","evaluated_as":""}]}`,
+			absent:  []string{"crypt:"}},
+		{name: "cluster", path: "cluster", endpoint: "/api/object/path/root/ccfg/cluster/config",
+			payload: `{"kind":"KeywordList","items":[
+				{"object":"cluster","node":"","keyword":"store#backup.url","value":"s3://AKIA:secret@s3.example/b","evaluated_as":""},
+				{"object":"cluster","node":"","keyword":"store#backup.type","value":"plakar","evaluated_as":""},
+				{"object":"cluster","node":"","keyword":"hb#1.url","value":"https://u:pw@hb.example","evaluated_as":""}]}`,
+			want: []string{`{"keyword":"store#backup.url","value":"s3://s3.example/b","node":"","value_truncated":false,"value_redacted":true}`,
+				`{"keyword":"store#backup.type","value":"plakar","node":"","value_truncated":false}`,
+				`{"keyword":"hb#1.url","value":"https://u:pw@hb.example","node":"","value_truncated":false}`},
+			absent: []string{"secret", "AKIA"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := &recordingJSONGetter{t: t, path: test.endpoint, query: url.Values{"evaluate": {"false"}}, payload: test.payload}
+			result, err := New(client).GetObjectConfig(context.Background(), GetObjectConfigOptions{Path: test.path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.DataKeysOmitted != test.omitted || (test.omitted > 0) != (result.DataKeysNote != "") {
+				t.Errorf("omitted %d, note %q, want %d", result.DataKeysOmitted, result.DataKeysNote, test.omitted)
+			}
+			encoded, _ := json.Marshal(result)
+			for _, want := range test.want {
+				if !strings.Contains(string(encoded), want) {
+					t.Errorf("missing %s: %.800s", want, encoded)
+				}
+			}
+			for _, absent := range test.absent {
+				if strings.Contains(string(encoded), absent) {
+					t.Errorf("unexpected %s: %.800s", absent, encoded)
+				}
+			}
+		})
+	}
+	for _, kind := range []string{"registry", "store", "array"} {
+		getter := &recordingJSONGetter{t: t}
+		if _, err := New(getter).GetObjectConfig(context.Background(), GetObjectConfigOptions{Path: "system/" + kind + "/x", Keywords: []string{"data.password"}}); err == nil || getter.calls != 0 {
+			t.Errorf("%s: a data key asked: %v, %d calls", kind, err, getter.calls)
+		}
+	}
+}
+
+// The url of a store is a keyword of a store object, of its DEFAULT
+// section, and of a store#<name> section of a cluster or node
+// configuration, at any scope; no other keyword is.
+func TestIsStoreURLKeyword(t *testing.T) {
+	for _, test := range []struct {
+		kind, keyword string
+		want          bool
+	}{
+		{"store", "url", true}, {"store", "DEFAULT.url", true}, {"store", "url@dev5n1", true}, {"store", "URL", true},
+		{"store", "type", false}, {"store", "data.url", false}, {"registry", "url", false}, {"svc", "url", false},
+		{"ccfg", "store#backup.url", true}, {"", "store#backup.url@dev5n1", true}, {"", "STORE#b.URL", true},
+		{"ccfg", "store#backup.type", false}, {"ccfg", "hb#1.url", false}, {"ccfg", "store.url", false},
+		{"ccfg", "store#a.b.url", false}, {"svc", "store#backup.url", false}, {"ccfg", "url", false},
+	} {
+		if got := isStoreURLKeyword(test.kind, test.keyword); got != test.want {
+			t.Errorf("%s %s: got %v", test.kind, test.keyword, got)
+		}
+	}
+}

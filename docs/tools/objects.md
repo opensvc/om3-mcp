@@ -204,7 +204,9 @@ Returns a bounded aggregate status, placement, topology, scope, and instance
 location view for one exact object.
 
 It does not expose object configuration, resource details, logs, or data stored
-in cfg, sec, or usr objects.
+in cfg, sec, or usr objects. From v3.0.0-rc74, an object holding keys gives what
+its configuration says of it, counts and no key, the URL of a store without its
+credentials.
 
 #### OpenSVC API and freshness
 
@@ -270,6 +272,35 @@ Wildcard paths are intentionally unsupported.
 `availability` is present only when the daemon publishes `avail` for the
 object. The MCP does not derive an actor classification from its presence or
 absence. Scope and instance node names are sorted.
+
+#### Objects holding keys
+
+| Field | Meaning |
+|---|---|
+| `datastore` | For an object holding keys, a cfg, sec, usr, registry or store, and with later daemons an array: `keys`, their number, `size`, their size as stored, encoded or encrypted, in bytes, and `share`, the `share` keyword as the node evaluates it, the namespaces using the keys, the registry or the store beside the one of the object, `*` for every one, sorted, at most 100, `share_truncated` saying a cut. `share` is absent when the keyword is not set: the object serves its own namespace only. Never the names nor the values of the keys |
+| `registry` | For a registry: `server`, the server its pulls log in to, and `username`, the user they log in as, absent when the configuration names none; each at most 1024 code points |
+| `store` | For a store: `type`, the tool keeping the backups, as `plakar` or `tar`, and `url`, where it keeps them, at most 1024 code points, a cut one ending with `…` |
+
+The URL of a store may hold credentials, a password, a token as the user, keys
+in the query. The MCP gives what om3 accepts as the URL of a store:
+
+- an absolute path, as it is;
+- a `<scheme>://` URL by its scheme, host and path, as
+  `sftp://sftp.example/srv/plakar`, its user information, query and fragment
+  left out, `userinfo_redacted`, `query_redacted` and `fragment_redacted`
+  saying one was;
+- anything else, which om3 refuses as the URL of a store, and a URL that does
+  not parse, by its scheme alone, as `s3://…`, or as `…`, `url_unreadable`
+  saying so.
+
+The three blocks are absent for the other kinds. Each node publishes them
+with the configuration it read: they are absent when the node that last
+published the configuration runs a daemon of before v3.0.0-rc74, and may come
+and go during an upgrade. The password of a registry and the keys of a store
+stay in their keys, which no tool reads, and which `list_object_data_keys`
+does not list: it takes a cfg, sec or usr, and `get_object_data_key` a cfg
+only. `get_object_config` leaves them out, and gives the URL of a store as
+this tool does.
 
 ### `list_object_config_keywords`
 
@@ -561,15 +592,23 @@ Because the daemon endpoint has no pagination contract, request the required
 omitted values explicitly through `keywords` rather than requesting an
 unbounded response.
 
-The data keys of a sec or usr object, the `data.*` keywords, are never
-returned. The daemon replaces their values with a redaction for a reader
+The data keys of a sec, usr, registry, store or array object, the `data.*`
+keywords, are never returned, as om3 holds them encrypted as the keys of a
+sec. The daemon replaces their values with a redaction for a reader
 without `admin`, but gives an `admin` or `root` their encrypted `crypt:…`
 blocks, which the model has no use for and which would spend the bound of
 items. The tool leaves them out before the sort and the bound, so that
 `total` and `truncated` count what is returned, gives their number in
 `data_keys_omitted` with a `data_keys_note` pointing to
-`list_object_data_keys`, and refuses a `keywords` filter naming one before
-the call. The data keys of a cfg, plain text, are returned.
+`list_object_data_keys`, which names those of a sec or usr, and refuses a
+`keywords` filter naming one before the call. The data keys of a cfg, plain
+text, are returned.
+
+The `url` of a store object, and of a `store#<name>` section of the cluster or
+node configuration, is given as `get_object_status` gives the URL of a store,
+without its user information, query and fragment, `value_redacted` saying
+something was left out. `get_cluster_config` reads the file as the daemon
+redacts it, which keeps such a URL whole.
 
 The cluster configuration is the object `cluster`, `root/ccfg/cluster`:
 `get_object_config` and `list_object_config_keywords` read it with `path:
