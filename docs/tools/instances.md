@@ -286,7 +286,16 @@ affinities and `uses` are bounded to 200 entries each.
 Each `config.resources[RID]` requires boolean `is_disabled`, `is_monitored`,
 and `is_standby`. It can also contain integer `restart` and `restart_delay`.
 `restart_delay` retains the daemon's nanosecond unit. These configuration
-flags are distinct from the resource flags in `status`.
+flags are distinct from the resource flags in `status`. The daemon also
+publishes, and leaves out when none or false:
+
+| Resource configuration field | Meaning |
+|---|---|
+| `is_shared` | `true` when the resource is shared and holds something: what it holds is reachable from every node, and held on every one. Its absence says nothing: a shared resource disabled, or holding nothing as configured, does not publish it; from v3.0.0-rc54 |
+| `holds` | The values the resource holds on the node publishing the configuration, or on every node when shared, as configured, by class code: `mnt` a mount point, `bdev` a block device, `vg`, `lv`, `zpool`, `zfs`, `md`, `file`, `dm`, `drbd`, `rbd`, `diskid`, `ctr` a container name, `ip`, `export`, `vol` a volume used alone, `svol` a volume shared, which two objects may both hold, a class of a newer daemon said as it is; values sorted. A configuration of another object holding one of them on the same node is refused; none for a disabled resource; from v3.0.0-rc54 |
+| `uses` | The objects the resource uses, as the node evaluates the configuration, sorted: the datastores it reads, the vol object of a volume, and with later daemons the store of a sync, registry, network and array objects; none for a disabled resource; from v3.0.0-rc70 |
+
+`holds` and `uses` are bounded, see below.
 
 | Schedule field | Meaning |
 |---|---|
@@ -348,11 +357,16 @@ Each `status.resources[RID]` requires `type`, `label`, `status`, and
 | `files` | File metadata with required `name`, `csum`, nullable `mtime`, and boolean `ingest`; no file content is read |
 | `start_blocker` | What would refuse a start of the resource on this node now: required `reason`, such as `drbd r0 disk Outdated`; `resync`, always present, true when a resync from another node holding the data up to date lifts it; and `path`, the object holding the blocked resource, as the volume of a volume resource, whatever `resync` says, absent when it is this object: its standby start starts the resync only when `resync` is true. A switch waits for the blockers of its destination a resync lifts, another node holding the data up to date, and is refused a destination with a blocker no resync lifts, or one no other node holds up to date. Absent when nothing would, and from daemons before v3.0.0-rc51 |
 | `config_error` | The error of the configuration the `undef` status of the resource is due to, its start refusing that configuration; absent when there is none, and from daemons before v3.0.0-rc55 |
+| `holds` | The block devices the resource holds on the node while `up` or `stdby up`, the ones it exposes and the ones it is made on, each by its named and its resolved path, class `bdev`. They complete the `holds` of the configuration: a mount point or an address is there only. Absent when none, when the resource is down, and from daemons before v3.0.0-rc54 |
+| `depends_on_peers` | `true` when the status reads a state the actions of the peer instances change, as a scsi reservation or the roles of a replicated device: the daemon evaluates it again when a peer instance status changes; absent when false, and from daemons before v3.0.0-rc42 |
+| `sync_scope` | The evaluated name of what the replicated `files` belong to, the container name for kvm, lxc and vbox: a node fetches the files from a peer only when the resource has the same value on both; an identity, of at most 512 code points; absent for the other drivers, and from daemons before v3.0.0-rc54 |
 
 #### Ordering, bounds, and truncation
 
-Maps are selected by lexical key order before truncation. Relations, tags,
-and datastore references are sorted by exact string value. Schedules are
+Maps are selected by lexical key order before truncation, the classes of
+`holds` among them. Relations, tags, datastore references, the values of each
+class of `holds` and the `uses` of a resource are sorted by exact string
+value. Schedules are
 sorted by key, action, and expression. File metadata is sorted by name,
 checksum, timestamp, and ingest flag; running actions by RID, timestamp, PID,
 and session. Remaining source fields break ties deterministically. Duplicates
@@ -366,6 +380,9 @@ inside arbitrary JSON values retain their source order.
 | Placement scope, object relations, monitor parent/child maps, and running actions | 200 each |
 | Labels, compute claims, and volume charges | 100 each |
 | Tags, datastores, driver facts, and files per resource | 100 each |
+| Classes of the `holds` of a resource, configured or found running | 20 |
+| Values of a class of `holds` | 100, each shortened past 1,024 Unicode code points |
+| Objects a resource uses | 200 |
 | Monitor actions | 20 |
 | Status messages per resource | 20 |
 | Encapsulated statuses | 32 per map, two nested levels |

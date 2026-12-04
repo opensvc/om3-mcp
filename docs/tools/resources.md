@@ -371,6 +371,33 @@ blocker, and before v3.0.0-rc55 no configuration error: the fields are then
 absent. As the other strings of this tool, the reason and the error are not
 shortened.
 
+What a resource holds comes twice:
+
+- `configured_holds`, as configured, on the node publishing the
+  configuration or on every node when shared, by class code: `mnt` a mount point, `bdev` a block device, `vg`, `lv`, `zpool`, `zfs`, `md`, `file`, `dm`, `drbd`, `rbd`, `diskid`, `ctr` a container name, `ip`, `export`, `vol` a volume used alone, `svol` a volume shared, which two objects may both hold, a class of a newer daemon said as it is, values sorted: a
+  configuration of another object holding one of them on the same node is
+  refused; none for a disabled resource;
+- `holds`, the block devices the resource holds while `up` or `stdby up`,
+  exposed and underlying, each by its named and its resolved path, class
+  `bdev`: they complete `configured_holds`, a mount point or an address being
+  there only.
+
+`uses` gives the objects the resource uses, as the node evaluates the
+configuration, sorted: the datastores it reads, the vol object of a volume,
+and with later daemons the store of a sync, registry, network and array
+objects; none for a disabled resource. `config_flags.is_shared` is true for a
+shared resource holding something, its absence saying nothing: a shared
+resource disabled, or holding nothing as configured, does not publish it.
+`status_flags.depends_on_peers` is true for a status that reads a state the
+peer instances change, as a scsi reservation. The daemon leaves each out when
+none or false, and a daemon of before v3.0.0-rc54, or rc70 for `uses`, rc42
+for `depends_on_peers`, does not publish them: they are then absent. They are
+bounded as in `get_instance_status`: 20 classes of 100 values, a value
+shortened past 1,024 code points, `holds_truncated` telling it, and 200
+objects used, `uses_truncated` telling it. The scope of the replicated files
+of a container, `sync_scope`, is given by `get_instance_status`, with the
+files.
+
 `config_flags` preserves `is_disabled`, `is_monitored`, and `is_standby` from
 the daemon resource `config` section. `status_flags` separately preserves
 `disable`, `monitor`, `optional`, `standby`, and `encap` from the daemon

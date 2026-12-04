@@ -3,7 +3,9 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -145,5 +147,110 @@ func TestListObjectResourcesGivesStartBlockersAndConfigErrors(t *testing.T) {
 	}
 	if !strings.Contains(string(encoded), `"start_blocker":{"reason":"drbd r1 disk Diskless","resync":false}`) {
 		t.Errorf("disk#2 = %s, want resync false and no path", encoded)
+	}
+}
+
+// A resource tells what it holds, as configured and, its block devices, as
+// found running, by class code, values sorted, whether it is shared, the
+// objects it uses and whether its status reads the peers; one with none of
+// them tells none.
+func TestListObjectResourcesGivesWhatAResourceHolds(t *testing.T) {
+	client := &recordingJSONGetter{
+		t:     t,
+		path:  "/api/resource",
+		query: url.Values{"path": {"prod/svc/db"}},
+		payload: `{"items":[
+			{"meta":{"node":"node-a","object":"prod/svc/db","rid":"fs#1"},"data":{
+				"config":{"is_disabled":false,"is_monitored":true,"is_standby":false,"is_shared":true,
+					"holds":{"mnt":["/srv/b","/srv/a"]},"uses":["prod/vol/data","prod/cfg/app"]},
+				"status":{"type":"fs.ext4","status":"up","holds":{"bdev":["/dev/sdc","/dev/sdb"]},"depends_on_peers":true}}},
+			{"meta":{"node":"node-a","object":"prod/svc/db","rid":"ip#1"},"data":{
+				"config":{"is_disabled":false,"is_monitored":true,"is_standby":false},"status":{"type":"ip.host","status":"up"}}}
+		]}`,
+	}
+	result, err := New(client).ListObjectResources(context.Background(), ListObjectResourcesOptions{Path: "prod/svc/db"})
+	if err != nil {
+		t.Fatalf("list object resources: %v", err)
+	}
+	fs, ip := result.Resources[0], result.Resources[1]
+	if !fs.ConfigFlags.IsShared || !reflect.DeepEqual(fs.ConfiguredHolds, map[string][]string{"mnt": {"/srv/a", "/srv/b"}}) ||
+		!reflect.DeepEqual(fs.Uses, []string{"prod/cfg/app", "prod/vol/data"}) {
+		t.Errorf("fs#1 configuration = %+v %+v %+v", fs.ConfigFlags, fs.ConfiguredHolds, fs.Uses)
+	}
+	if !reflect.DeepEqual(fs.Holds, map[string][]string{"bdev": {"/dev/sdb", "/dev/sdc"}}) || !fs.StatusFlags.DependsOnPeers || fs.HoldsTruncated || fs.UsesTruncated {
+		t.Errorf("fs#1 status = %+v %+v", fs.Holds, fs.StatusFlags)
+	}
+	encoded, err := json.Marshal(ip)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, field := range []string{"is_shared", "holds", `"uses"`, "depends_on_peers", "truncated\":true"} {
+		if strings.Contains(string(encoded), field) {
+			t.Errorf("ip#1 = %s, holds %s", encoded, field)
+		}
+	}
+}
+
+// What a resource holds and uses is bounded as get_instance_status bounds
+// it, and said so.
+func TestListObjectResourcesBoundsWhatAResourceHolds(t *testing.T) {
+	var classes, values, uses []string
+	for n := range 21 {
+		classes = append(classes, fmt.Sprintf(`"c%02d":["v"]`, n))
+	}
+	for n := range 101 {
+		values = append(values, fmt.Sprintf(`"/dev/d%03d"`, 100-n))
+	}
+	for n := range 201 {
+		uses = append(uses, fmt.Sprintf(`"prod/cfg/c%03d"`, 200-n))
+	}
+	for name, test := range map[string]struct {
+		config, status       string
+		holds, usesTruncated bool
+	}{
+		"classes": {config: `"holds":{` + strings.Join(classes, ",") + `}`, holds: true},
+		"values":  {status: `"holds":{"bdev":[` + strings.Join(values, ",") + `]}`, holds: true},
+		"long":    {status: `"holds":{"bdev":["/` + strings.Repeat("x", 1100) + `"]}`, holds: true},
+		"uses":    {config: `"uses":[` + strings.Join(uses, ",") + `]`, usesTruncated: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config, status := `"is_disabled":false,"is_monitored":true,"is_standby":false`, `"type":"fs.ext4","status":"up"`
+			if test.config != "" {
+				config += "," + test.config
+			}
+			if test.status != "" {
+				status += "," + test.status
+			}
+			client := &recordingJSONGetter{
+				t: t, path: "/api/resource", query: url.Values{"path": {"prod/svc/db"}},
+				payload: `{"items":[{"meta":{"node":"node-a","object":"prod/svc/db","rid":"fs#1"},"data":{"config":{` + config + `},"status":{` + status + `}}}]}`,
+			}
+			result, err := New(client).ListObjectResources(context.Background(), ListObjectResourcesOptions{Path: "prod/svc/db"})
+			if err != nil {
+				t.Fatalf("list object resources: %v", err)
+			}
+			r := result.Resources[0]
+			if r.HoldsTruncated != test.holds || r.UsesTruncated != test.usesTruncated {
+				t.Fatalf("holds truncated %v, uses truncated %v", r.HoldsTruncated, r.UsesTruncated)
+			}
+			switch name {
+			case "classes":
+				if len(r.ConfiguredHolds) != 20 || r.ConfiguredHolds["c20"] != nil {
+					t.Errorf("classes = %d", len(r.ConfiguredHolds))
+				}
+			case "values":
+				if len(r.Holds["bdev"]) != 100 || r.Holds["bdev"][0] != "/dev/d000" || r.Holds["bdev"][99] != "/dev/d099" {
+					t.Errorf("values = %d, from %q", len(r.Holds["bdev"]), r.Holds["bdev"][0])
+				}
+			case "long":
+				if value := r.Holds["bdev"][0]; len([]rune(value)) != 1024 || !strings.HasSuffix(value, "…") {
+					t.Errorf("value of %d code points", len([]rune(value)))
+				}
+			case "uses":
+				if len(r.Uses) != 200 || r.Uses[0] != "prod/cfg/c000" || r.Uses[199] != "prod/cfg/c199" {
+					t.Errorf("uses = %d, from %q", len(r.Uses), r.Uses[0])
+				}
+			}
+		})
 	}
 }
