@@ -604,11 +604,13 @@ items. The tool leaves them out before the sort and the bound, so that
 `keywords` filter naming one before the call. The data keys of a cfg, plain
 text, are returned.
 
-The `url` of a store object, and of a `store#<name>` section of the cluster or
-node configuration, is given as `get_object_status` gives the URL of a store,
-without its user information, query and fragment, `value_redacted` saying
-something was left out. `get_cluster_config` reads the file as the daemon
-redacts it, which keeps such a URL whole.
+The `url` of a store object, and in the configuration of the cluster, of a
+node or of a sec, the `url` of a `store#<name>` section and of the `DEFAULT`
+section it inherits, is given as `get_object_status` gives the URL of a store,
+without its user information, query and fragment. Every other value is given
+without the user information of the `<scheme>://` URLs it holds, as a proxy.
+`value_redacted` says something was left out. `get_cluster_config` and
+`get_node_config` give the URLs of their file the same way.
 
 The cluster configuration is the object `cluster`, `root/ccfg/cluster`:
 `get_object_config` and `list_object_config_keywords` read it with `path:

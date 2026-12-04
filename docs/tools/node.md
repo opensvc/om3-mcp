@@ -66,8 +66,9 @@ not read the cluster status cache, refresh drivers, or change configuration.
 `node` is required, as for every [node target](README.md#node-targets).
 
 The output has the same `provenance`, `content`, `size_bytes`,
-`returned_bytes`, `truncated`, and `redaction_requested` fields as
-`get_cluster_config`, plus `node` containing the requested node. The 65,536-byte MCP output limit, 1 MiB transport ceiling, UTF-8 requirement, and
+`returned_bytes`, `truncated`, `redaction_requested` and `urls_redacted`
+fields as `get_cluster_config`, plus `node` containing the requested node. Its
+URLs are given without their credentials as `get_cluster_config` gives them. The 65,536-byte MCP output limit, 1 MiB transport ceiling, UTF-8 requirement, and
 `application/octet-stream` check are identical.
 
 #### MCP properties

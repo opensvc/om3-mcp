@@ -35,10 +35,11 @@ type CreatedObject struct {
 	// start on its own.
 	FlaggedStopped bool `json:"flagged_stopped" jsonschema:"whether the object is orchestrated ha or start, which the daemon flags stopped on the node that created it, so that it does not start before anything is asked of it"`
 	// Content is the configuration file created, read again with redaction.
-	Content            string `json:"content" jsonschema:"the configuration file created, read again, with the secrets redacted by the daemon"`
+	Content            string `json:"content" jsonschema:"the configuration file created, read again, with the secrets redacted by the daemon, and its URLs without their credentials"`
 	SizeBytes          int    `json:"size_bytes" jsonschema:"complete redacted configuration file size in bytes before MCP output truncation"`
 	Truncated          bool   `json:"truncated" jsonschema:"whether configuration content was omitted after the 65536-byte output limit"`
 	RedactionRequested bool   `json:"redaction_requested" jsonschema:"whether the MCP required daemon-side secret redaction for the read; always true"`
+	URLsRedacted       int    `json:"urls_redacted,omitempty" jsonschema:"the number of URLs of the file given without the credentials the daemon keeps, as get_cluster_config gives them: the url of a store, and the user information of every other URL; absent when none"`
 	ContentError       string `json:"content_error,omitempty" jsonschema:"why the configuration created could not be read again; the object itself is created"`
 }
 
@@ -90,11 +91,12 @@ func (s *Service) CreateObject(ctx context.Context, options CreateObjectOptions)
 		return CreatedObject{}, fmt.Errorf("create object: %w", err)
 	}
 	result := CreatedObject{Object: reference, Created: true, RedactionRequested: true, LastModified: header.Get(configLastModifiedHeader)}
-	file, err := s.readConfigFile(ctx, endpoint)
+	file, err := s.readConfigFile(ctx, endpoint, reference.Kind)
 	if err != nil {
 		result.ContentError = err.Error()
 	} else {
 		result.Content, result.SizeBytes, result.Truncated = file.content, file.sizeBytes, file.truncated
+		result.URLsRedacted = file.urlsRedacted
 		result.FlaggedStopped = orchestratesOnItsOwn(file.content)
 	}
 	result.Provenance = s.newProvenance()

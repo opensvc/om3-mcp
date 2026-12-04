@@ -260,8 +260,23 @@ func TestGetObjectConfigLeavesOutTheCredentialsOfAStore(t *testing.T) {
 				{"object":"cluster","node":"","keyword":"hb#1.url","value":"https://u:pw@hb.example","evaluated_as":""}]}`,
 			want: []string{`{"keyword":"store#backup.url","value":"s3://s3.example/b","node":"","value_truncated":false,"value_redacted":true}`,
 				`{"keyword":"store#backup.type","value":"plakar","node":"","value_truncated":false}`,
-				`{"keyword":"hb#1.url","value":"https://u:pw@hb.example","node":"","value_truncated":false}`},
-			absent: []string{"secret", "AKIA"}},
+				`{"keyword":"hb#1.url","value":"https://hb.example","node":"","value_truncated":false,"value_redacted":true}`},
+			absent: []string{"secret", "AKIA", "pw@"}},
+		{name: "cluster DEFAULT and proxy", path: "cluster", endpoint: "/api/object/path/root/ccfg/cluster/config",
+			payload: `{"kind":"KeywordList","items":[
+				{"object":"cluster","node":"","keyword":"url","value":"s3://s3.example/inherited?key=k3y","evaluated_as":""},
+				{"object":"cluster","node":"","keyword":"array#a.http_proxy","value":"http://user:pass@proxy:3128","evaluated_as":""},
+				{"object":"cluster","node":"","keyword":"cluster.name","value":"dev5","evaluated_as":""}]}`,
+			want: []string{`{"keyword":"url","value":"s3://s3.example/inherited","node":"","value_truncated":false,"value_redacted":true}`,
+				`{"keyword":"array#a.http_proxy","value":"http://proxy:3128","node":"","value_truncated":false,"value_redacted":true}`,
+				`{"keyword":"cluster.name","value":"dev5","node":"","value_truncated":false}`},
+			absent: []string{"k3y", "pass"}},
+		{name: "sec holding a store", path: "prod/sec/stores", endpoint: "/api/object/path/prod/sec/stores/config", omitted: 1,
+			payload: `{"kind":"KeywordList","items":[
+				{"object":"prod/sec/stores","node":"","keyword":"data.key","value":"crypt:AAAA","evaluated_as":""},
+				{"object":"prod/sec/stores","node":"","keyword":"store#remote.url","value":"sftp://host/srv?k=s3cr3t","evaluated_as":""}]}`,
+			want:   []string{`{"keyword":"store#remote.url","value":"sftp://host/srv","node":"","value_truncated":false,"value_redacted":true}`},
+			absent: []string{"s3cr3t", "crypt:"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := &recordingJSONGetter{t: t, path: test.endpoint, query: url.Values{"evaluate": {"false"}}, payload: test.payload}
@@ -305,7 +320,9 @@ func TestIsStoreURLKeyword(t *testing.T) {
 		{"store", "type", false}, {"store", "data.url", false}, {"registry", "url", false}, {"svc", "url", false},
 		{"ccfg", "store#backup.url", true}, {"", "store#backup.url@dev5n1", true}, {"", "STORE#b.URL", true},
 		{"ccfg", "store#backup.type", false}, {"ccfg", "hb#1.url", false}, {"ccfg", "store.url", false},
-		{"ccfg", "store#a.b.url", false}, {"svc", "store#backup.url", false}, {"ccfg", "url", false},
+		{"ccfg", "store#a.b.url", false}, {"svc", "store#backup.url", false}, {"svc", "url", false},
+		{"ccfg", "url", true}, {"ccfg", "DEFAULT.url", true}, {"", "url@n1", true},
+		{"sec", "store#remote.url", true}, {"sec", "url", true}, {"sec", "data.url", false}, {"cfg", "url", false},
 	} {
 		if got := isStoreURLKeyword(test.kind, test.keyword); got != test.want {
 			t.Errorf("%s %s: got %v", test.kind, test.keyword, got)

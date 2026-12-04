@@ -15,20 +15,25 @@ type configFile struct {
 	content   string
 	sizeBytes int
 	truncated bool
+	// urlsRedacted counts the URLs given without their credentials.
+	urlsRedacted int
 }
 
 // readConfigFile requests the configuration file at endpoint with daemon-side
-// secret redaction, and bounds it to valid UTF-8 within the output limit.
-func (s *Service) readConfigFile(ctx context.Context, endpoint string) (configFile, error) {
+// secret redaction, of an object of kind or of a node or the cluster, kind
+// empty, gives its URLs without the credentials the daemon keeps, and bounds
+// it to valid UTF-8 within the output limit.
+func (s *Service) readConfigFile(ctx context.Context, endpoint, kind string) (configFile, error) {
 	payload, err := s.getRedactedConfigFile(ctx, endpoint)
 	if err != nil {
 		return configFile{}, err
 	}
+	payload, redacted := redactConfigFile(kind, payload)
 	content, truncated, err := boundConfigFile(payload)
 	if err != nil {
 		return configFile{}, err
 	}
-	return configFile{content: content, sizeBytes: len(payload), truncated: truncated}, nil
+	return configFile{content: content, sizeBytes: len(payload), truncated: truncated, urlsRedacted: redacted}, nil
 }
 
 func (s *Service) getRedactedConfigFile(ctx context.Context, endpoint string) ([]byte, error) {

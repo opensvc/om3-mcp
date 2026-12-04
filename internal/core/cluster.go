@@ -110,7 +110,7 @@ type ClusterStatusArbitratorList struct {
 
 type ClusterStatusArbitrator struct {
 	Name   string `json:"name" jsonschema:"the arbitrator name reported by OpenSVC"`
-	URL    string `json:"url" jsonschema:"the arbitrator URL reported by OpenSVC"`
+	URL    string `json:"url" jsonschema:"the arbitrator URL reported by OpenSVC, without its user information"`
 	Status string `json:"status" jsonschema:"the exact arbitrator status reported by OpenSVC"`
 	Weight int    `json:"weight" jsonschema:"the arbitrator vote weight reported by OpenSVC"`
 }
@@ -330,7 +330,8 @@ func clusterStatusArbitrators(values map[string]clusterNodeArbitrator) ClusterSt
 	items := make([]ClusterStatusArbitrator, 0, end)
 	for _, name := range names[:end] {
 		value := values[name]
-		items = append(items, ClusterStatusArbitrator{Name: name, URL: value.URL, Status: value.Status, Weight: value.Weight})
+		arbitrator, _ := redactURLUserinfo(value.URL)
+		items = append(items, ClusterStatusArbitrator{Name: name, URL: arbitrator, Status: value.Status, Weight: value.Weight})
 	}
 	return ClusterStatusArbitratorList{Total: len(names), Count: len(items), Items: items, Truncated: end < len(names)}
 }

@@ -290,3 +290,14 @@ func TestClusterStatusInstanceMonitorsAreBoundedPerPage(t *testing.T) {
 		t.Errorf("object cut by the page bound = %s", encoded)
 	}
 }
+
+// The URL of an arbitrator is given without its user information.
+func TestClusterStatusArbitratorsLeaveTheCredentialsOut(t *testing.T) {
+	list := clusterStatusArbitrators(map[string]clusterNodeArbitrator{
+		"arb-a": {URL: "https://user:pass@arb.example:1215", Status: "up", Weight: 1},
+		"arb-b": {URL: "https://arb-b", Status: "down", Weight: 2},
+	})
+	if len(list.Items) != 2 || list.Items[0].URL != "https://arb.example:1215" || list.Items[1].URL != "https://arb-b" {
+		t.Fatalf("got %+v", list)
+	}
+}

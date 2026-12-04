@@ -99,7 +99,7 @@ type ObjectConfigKeyword struct {
 	Value          string `json:"value" jsonschema:"the bounded raw non-evaluated configuration value"`
 	Node           string `json:"node" jsonschema:"the node scope reported by OpenSVC, or an empty string for an unscoped value"`
 	ValueTruncated bool   `json:"value_truncated" jsonschema:"whether the raw value was shortened to keep the tool response bounded"`
-	ValueRedacted  bool   `json:"value_redacted,omitempty" jsonschema:"whether credentials were left out of the value: the url of a store, given as get_object_status gives it, without its user information, query and fragment"`
+	ValueRedacted  bool   `json:"value_redacted,omitempty" jsonschema:"whether credentials were left out of the value: the url of a store, and of the DEFAULT section a store#<name> section inherits, given as get_object_status gives it, without its user information, query and fragment; and the user information of any other URL, as a proxy"`
 }
 
 type daemonObjectConfig struct {
@@ -239,12 +239,16 @@ func (s *Service) configKeywordsOf(records []daemonObjectConfigItem, kind string
 	valuesTruncated := 0
 	for _, item := range records[:end] {
 		// The URL of a store may hold credentials: it is given without
-		// them, before it is bounded.
+		// them, as every URL without its user information, before it is
+		// bounded.
 		redacted := false
 		if isStoreURLKeyword(kind, item.Keyword) {
 			location := redactStoreURL(item.Value)
 			item.Value = location.text
 			redacted = location.userinfo || location.query || location.fragment || location.unreadable
+		}
+		if text, changed := redactURLUserinfo(item.Value); changed > 0 {
+			item.Value, redacted = text, true
 		}
 		value, valueTruncated, usedRunes := boundObjectConfigValue(item.Value, remainingValueRunes)
 		remainingValueRunes -= usedRunes
