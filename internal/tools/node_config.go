@@ -57,7 +57,8 @@ func RegisterNodeConfigTools(registrar *Registrar, service *core.Service) error 
 	return addTool(registrar, &mcp.Tool{
 		Name: "list_node_config_keywords", Title: "List node config keywords",
 		Description: "List the keywords the configuration of an OpenSVC node supports, with their documentation, defaults, candidates and scoping: the sections node, cluster, hb, arbitrator, pool, network and the others. " +
-			"The catalog is the same on every node: node is optional; a section filter is resolved on the configuration of the node answering. Use options to check the keywords of a write in one call. The cluster configuration has its own catalog: list_object_config_keywords, path cluster.",
+			"The catalog is the same on every node: node is optional; a section filter is resolved on the configuration of the node answering. Use options to check the keywords of a write in one call. The cluster configuration has its own catalog: list_object_config_keywords, path cluster. " +
+			"As there, each definition tells its group, described in groups.",
 		Annotations: readOnlyClosedWorldAnnotations(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ListNodeConfigKeywordsInput) (*mcp.CallToolResult, ListNodeConfigKeywordsOutput, error) {
 		result, err := service.ListNodeConfigKeywords(ctx, core.ListNodeConfigKeywordsOptions{

@@ -1471,3 +1471,9 @@ path nor resolves it: `node` is optional, and without it the tool asks the
 refused as an input, as for every node tool; only an empty `node` is
 admitted. The daemon does not relay this route: a `section` filter is
 resolved on the configuration of the node answering, not on that of `node`.
+
+Each definition carries the fields `list_object_config_keywords` describes;
+of those, only `group` is set on node keywords. The result gives `groups`,
+the groups of the definitions of the page. A group of the node configuration
+has no driver, unless a section type declares its own of the same id, as
+`array.hp3par` does for `credentials`.

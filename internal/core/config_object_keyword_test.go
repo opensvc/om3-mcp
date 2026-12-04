@@ -77,9 +77,12 @@ func TestListObjectConfigKeywordsSendsDriverAndSectionFilters(t *testing.T) {
 		"section": {Path: "example/svc/cache", Section: "container#redis", Option: "image"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			query := url.Values{"option": {"image"}}
+			// With a section, the option is the MCP's to keep: the daemon
+			// answers a section and an option with no section nor group.
+			query := url.Values{}
 			if options.Driver != "" {
 				query.Set("driver", options.Driver)
+				query.Set("option", "image")
 			} else {
 				query.Set("section", options.Section)
 			}
