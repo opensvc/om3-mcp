@@ -116,7 +116,9 @@ To follow an action, pass its `orchestration_id` to
   date, is refused at once, 409 with the reason, nothing stopped. Otherwise,
   before it stops the source, the daemon waits for the blockers of the
   destination a resync lifts, as a replicated disk not up to date, at most the
-  `start_timeout` of the object, else its `timeout`, one hour by default,
+  `start_timeout` of the object, else its `timeout`, one hour by default
+  (`config.start_timeout` of `get_instance_status` for the instance on the
+  node running the service, default included),
   every other action on the object refused meanwhile. A wait that fails,
   past that time, on a destination failing to prepare or publishing no
   status, or on a blocker no resync lifts any more, leaves the service

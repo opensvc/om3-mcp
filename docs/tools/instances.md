@@ -270,6 +270,18 @@ configuration fields are optional.
 | `is_disabled` | Object disabled flag from configuration |
 | `claims` | Compute claim map: CPU in thousandths and memory in bytes; `-1` means uncapped |
 | `pool`, `size`, `charges` | Volume pool, size in bytes, and volume charges keyed by pool |
+| `hard_affinity`, `hard_anti_affinity` | Objects whose instance must be up, or must not be, on a node for the object to start there, sorted; from v3.0.0-rc51 |
+| `soft_affinity`, `soft_anti_affinity` | Objects whose instance up on a node ranks the node higher, or lower, sorted; from v3.0.0-rc51 |
+| `start_timeout` | How long a start may take, in nanoseconds: `start_timeout` of the configuration, else its `timeout`, one hour by default. A switch waits at most the `start_timeout` of the instance on the node running the service for its destination before it stops it; from v3.0.0-rc51 |
+| `wait_syncs_timeout` | How long a stop or a switch waits for the syncs running on the instance, in nanoseconds, ten minutes by default; from v3.0.0-rc42 |
+| `provision_disabled`, `unprovision_disabled` | `true` for `provision=false`, `unprovision=false`: the resources are the sysadmin's to make, or to free, an orchestration doing it refused upfront where the instance is not yet provisioned, or freed, and the objects used kept from a purge or a delete where the instance is provisioned; from v3.0.0-rc63 |
+| `uses` | The objects the object uses, as the node evaluates the configuration, sorted: the cfg, sec and usr datastores its resources read, a datastore named by a pattern being the pattern, the vol objects of its volumes, and with later daemons registry, store, network, array and pool objects; from v3.0.0-rc63 |
+
+The two timeouts are given with their default when unset. They are absent
+from a daemon of before their version, and when set to 0, the daemon then
+applying its default. The affinities, the two provision flags and `uses` are
+left out when none or false, and by a daemon of before their version. The
+affinities and `uses` are bounded to 200 entries each.
 
 Each `config.resources[RID]` requires boolean `is_disabled`, `is_monitored`,
 and `is_standby`. It can also contain integer `restart` and `restart_delay`.
