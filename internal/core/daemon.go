@@ -10,6 +10,7 @@ import (
 
 const (
 	maxDaemonDNSNameservers         = 32
+	maxDaemonDNSPrimaryErrorRunes   = 512
 	maxDaemonEndpointComponentRunes = 512
 )
 
@@ -128,6 +129,15 @@ type DaemonDNSSubsystem struct {
 	NameserversTotal     int      `json:"nameservers_total" jsonschema:"the number of nameservers reported by OpenSVC before limiting"`
 	Nameservers          []string `json:"nameservers" jsonschema:"nameservers reported by OpenSVC limited to 32 entries"`
 	NameserversTruncated bool     `json:"nameservers_truncated" jsonschema:"whether nameservers were omitted after the 32-entry limit"`
+	// The fields below say how far the daemon is in serving the zones of the
+	// cluster to the nameserver of the node. The cluster status is the one
+	// of the daemon answering: a daemon of before v3.0.0-rc76 answers none of
+	// them, and one of v3.0.0-rc76 on gives a node of before it with the
+	// times and the address empty.
+	RefreshedAt  *string `json:"refreshed_at,omitempty" jsonschema:"when the zones of the node first held every instance of the node since the daemon started, or node.rejoin_grace_period elapsed; empty until then; absent when the daemon answering, provenance.served_by, is of before v3.0.0-rc76; empty too for a node of before v3.0.0-rc76 read through a newer daemon, which status.agent_version tells"`
+	CompletedAt  *string `json:"completed_at,omitempty" jsonschema:"when the zones of the node were first complete since the daemon started: refreshed, every peer refreshed or known from the records the daemon saved, and the nameserver of the node asked once, which may outlast node.rejoin_grace_period. The daemon serves the zones from then on, on primary when it is not empty; empty until then; absent when the daemon answering, provenance.served_by, is of before v3.0.0-rc76; empty too for a node of before v3.0.0-rc76 read through a newer daemon, which status.agent_version tells"`
+	Primary      *string `json:"primary,omitempty" jsonschema:"the address the daemon bound to serve the zones on, as 127.0.0.1:953: it refuses every query there while completed_at is empty. Empty when the port could not be bound, primary_error saying why, or when listener.dns_port is negative, no nameserver being served, with no error; absent when the daemon answering, provenance.served_by, is of before v3.0.0-rc76; empty too for a node of before v3.0.0-rc76 read through a newer daemon, which status.agent_version tells"`
+	PrimaryError string  `json:"primary_error,omitempty" jsonschema:"why the daemon could not bind the port of the zones, as an address already in use, or, bound, that its port is not privileged, so any user of the node may bind it while the daemon is down; at most 512 code points, a cut one ending with …; absent otherwise"`
 }
 
 type DaemonCollectorSubsystem struct {
@@ -195,7 +205,11 @@ type daemonListenerStatus struct {
 
 type daemonDNSStatus struct {
 	daemonSubsystemStatus
-	Nameservers []string `json:"nameservers"`
+	Nameservers  []string `json:"nameservers"`
+	RefreshedAt  *string  `json:"refreshed_at"`
+	CompletedAt  *string  `json:"completed_at"`
+	Primary      *string  `json:"primary"`
+	PrimaryError string   `json:"primary_error"`
 }
 
 type daemonCollectorStatus struct {
@@ -430,6 +444,8 @@ func daemonSubsystems(raw clusterNodeDaemon) DaemonSubsystems {
 		result.DNS = &DaemonDNSSubsystem{
 			State: value.State, ConfiguredAt: value.ConfiguredAt, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 			NameserversTotal: len(value.Nameservers), Nameservers: nameservers, NameserversTruncated: truncated,
+			RefreshedAt: setTimeOrEmptyOf(value.RefreshedAt), CompletedAt: setTimeOrEmptyOf(value.CompletedAt),
+			Primary: copyPointer(value.Primary), PrimaryError: boundedDaemonText(value.PrimaryError, maxDaemonDNSPrimaryErrorRunes),
 		}
 	}
 	if value := raw.Collector; value != nil {
@@ -466,4 +482,13 @@ func daemonCollectorEndpoint(raw string) DaemonCollectorEndpoint {
 	result.QueryRedacted = parsed.RawQuery != ""
 	result.FragmentRedacted = parsed.Fragment != ""
 	return result
+}
+
+// boundedDaemonText keeps a text of the daemon whole up to limit code points,
+// and cuts it past, ending it with … to say so.
+func boundedDaemonText(text string, limit int) string {
+	if bounded, cut := boundedRunes(text, limit-1); cut {
+		return bounded + "…"
+	}
+	return text
 }

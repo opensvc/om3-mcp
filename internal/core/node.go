@@ -494,6 +494,16 @@ func boundJSONText(text string, limit int) string {
 	return text
 }
 
+// setTimeOrEmptyOf is setTimeOrEmpty of a time a daemon may not publish:
+// nil for none.
+func setTimeOrEmptyOf(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	set := setTimeOrEmpty(*value)
+	return &set
+}
+
 // setTimeOrEmpty keeps a daemon time that is set, and gives an empty string
 // for the zero time the daemon publishes when it is not.
 func setTimeOrEmpty(value string) string {

@@ -45,7 +45,8 @@ func TestGetNodeStatusReportsTheDaemonSubsystems(t *testing.T) {
 						"pid": 2610, "started_at": "2026-07-10T17:23:35+09:00",
 						"daemondata": {"id":"daemondata","state":"future-state","configured_at":"2026-07-10T17:23:30Z","created_at":"2026-07-10T17:23:31Z","updated_at":"2026-07-10T17:23:32Z","queue_size":3},
 						"listener": {"id":"listener","state":"running","configured_at":"c1","created_at":"c2","updated_at":"c3","addr":"::","port":"1215","rate_limiter":{"rate":20,"burst":100,"expires":60000000000}},
-						"dns": {"id":"dns","state":"running","configured_at":"d1","created_at":"d2","updated_at":"d3","nameservers":["192.0.2.53","2001:db8::53"]},
+						"dns": {"id":"dns","state":"running","configured_at":"d1","created_at":"d2","updated_at":"d3","nameservers":["192.0.2.53","2001:db8::53"],
+							"refreshed_at":"2026-07-10T17:23:40+09:00","completed_at":"2026-07-10T17:24:05+09:00","primary":"127.0.0.1:953"},
 						"collector": {"id":"collector","state":"disabled","configured_at":"o1","created_at":"o2","updated_at":"o3","url":"https://alice:secret@collector.example:8443/private/token?jwt=hidden#fragment"},
 						"scheduler": {"id":"scheduler","state":"running","configured_at":"s1","created_at":"s2","updated_at":"s3","count":2,"max_running":10},
 						"runner_imon": {"id":"runner_imon","state":"running","configured_at":"r1","created_at":"r2","updated_at":"r3","max_running":12}
@@ -87,8 +88,9 @@ func TestGetNodeStatusReportsTheDaemonSubsystems(t *testing.T) {
 	if status.Subsystems.Listener == nil || status.Subsystems.Listener.RateLimiter.ExpiresNS != 60000000000 {
 		t.Errorf("got listener %#v, want exact runtime listener facts", status.Subsystems.Listener)
 	}
-	if status.Subsystems.DNS == nil || status.Subsystems.DNS.NameserversTotal != 2 || status.Subsystems.DNS.NameserversTruncated {
-		t.Errorf("got DNS %#v, want two untruncated nameservers", status.Subsystems.DNS)
+	if dns := status.Subsystems.DNS; dns == nil || dns.NameserversTotal != 2 || dns.NameserversTruncated ||
+		dns.CompletedAt == nil || *dns.CompletedAt != "2026-07-10T17:24:05+09:00" || dns.Primary == nil || *dns.Primary != "127.0.0.1:953" || dns.PrimaryError != "" {
+		t.Errorf("got DNS %#v, want two untruncated nameservers and the zones served", status.Subsystems.DNS)
 	}
 	endpoint := status.Subsystems.Collector.Endpoint
 	if !endpoint.Valid || endpoint.Scheme != "https" || endpoint.Host != "collector.example:8443" || !endpoint.UserInfoRedacted || !endpoint.PathRedacted || !endpoint.QueryRedacted || !endpoint.FragmentRedacted {
@@ -116,6 +118,59 @@ func TestDaemonSubsystemsPreserveMissingDataAndBoundNameservers(t *testing.T) {
 	}
 	if result.DNS == nil || result.DNS.NameserversTotal != maxDaemonDNSNameservers+1 || len(result.DNS.Nameservers) != maxDaemonDNSNameservers || !result.DNS.NameserversTruncated {
 		t.Errorf("got unbounded DNS nameservers: %#v", result.DNS)
+	}
+}
+
+// The DNS subsystem gives how far the daemon is in serving the zones: the
+// times it was refreshed and complete, the zero time of not yet given empty,
+// the address it bound and its bind error, bounded. A daemon of before
+// v3.0.0-rc76 gives none of them, and one of v3.0.0-rc76 on republishes a
+// node of before it with the times zero and no address, given empty.
+func TestDaemonSubsystemsTellHowFarTheZonesAreServed(t *testing.T) {
+	const zero = "0001-01-01T00:00:00Z"
+	unprivileged := "the port 5353 is not privileged, net.ipv4.ip_unprivileged_port_start being 1024: any user of the node may bind it while the daemon is down"
+	long := strings.Repeat("e", 600)
+	for _, test := range []struct {
+		name, raw string
+		want      map[string]any
+	}{
+		{name: "served", raw: `"refreshed_at":"2026-12-04T09:57:00+01:00","completed_at":"2026-12-04T09:57:29+01:00","primary":"127.0.0.1:5353","primary_error":"` + unprivileged + `"`,
+			want: map[string]any{"refreshed_at": "2026-12-04T09:57:00+01:00", "completed_at": "2026-12-04T09:57:29+01:00", "primary": "127.0.0.1:5353", "primary_error": unprivileged}},
+		{name: "bound, not complete", raw: `"refreshed_at":"2026-12-04T09:57:00+01:00","completed_at":"` + zero + `","primary":"127.0.0.1:953"`,
+			want: map[string]any{"refreshed_at": "2026-12-04T09:57:00+01:00", "completed_at": "", "primary": "127.0.0.1:953", "primary_error": nil}},
+		{name: "not bound", raw: `"refreshed_at":"` + zero + `","completed_at":"` + zero + `","primary":"","primary_error":"listen udp 127.0.0.1:953: bind: address already in use"`,
+			want: map[string]any{"refreshed_at": "", "completed_at": "", "primary": "", "primary_error": "listen udp 127.0.0.1:953: bind: address already in use"}},
+		{name: "no nameserver served", raw: `"refreshed_at":"2026-12-04T09:57:00+01:00","completed_at":"2026-12-04T09:57:29+01:00","primary":""`,
+			want: map[string]any{"refreshed_at": "2026-12-04T09:57:00+01:00", "completed_at": "2026-12-04T09:57:29+01:00", "primary": "", "primary_error": nil}},
+		{name: "older node through a newer daemon", raw: `"refreshed_at":"` + zero + `","completed_at":"` + zero + `","primary":""`,
+			want: map[string]any{"refreshed_at": "", "completed_at": "", "primary": "", "primary_error": nil}},
+		{name: "older daemon", raw: `"nameservers":["192.0.2.53"]`,
+			want: map[string]any{"refreshed_at": nil, "completed_at": nil, "primary": nil, "primary_error": nil}},
+		{name: "null times", raw: `"refreshed_at":null,"completed_at":null,"primary":null`,
+			want: map[string]any{"refreshed_at": nil, "completed_at": nil, "primary": nil, "primary_error": nil}},
+		{name: "long error", raw: `"primary":"","primary_error":"` + long + `"`,
+			want: map[string]any{"refreshed_at": nil, "completed_at": nil, "primary": "", "primary_error": strings.Repeat("e", 511) + "…"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var dns daemonDNSStatus
+			if err := json.Unmarshal([]byte(`{"state":"running",`+test.raw+`}`), &dns); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			encoded, err := json.Marshal(daemonSubsystems(clusterNodeDaemon{DNS: &dns}).DNS)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(encoded, &got); err != nil {
+				t.Fatalf("decode the result: %v", err)
+			}
+			for field, want := range test.want {
+				value, present := got[field]
+				if want == nil && present || want != nil && value != want {
+					t.Errorf("%s = %v (present %v), want %v: %s", field, value, present, want, encoded)
+				}
+			}
+		})
 	}
 }
 
