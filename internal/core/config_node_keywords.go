@@ -38,13 +38,14 @@ type ListNodeConfigKeywordsOptions struct {
 type NodeConfigKeywordDefinitionList struct {
 	Provenance     Provenance                      `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
 	Node           string                          `json:"node" jsonschema:"the node the catalog was asked of, empty for the daemon answering; the catalog is the same on every node"`
-	Filters        ObjectConfigKeywordFilters      `json:"filters" jsonschema:"the exact daemon-side definition filters applied to this result"`
+	Filters        ObjectConfigKeywordFilters      `json:"filters" jsonschema:"the exact definition filters applied to this result, by the daemon, except option with a section and options, applied by the MCP"`
 	Total          int                             `json:"total" jsonschema:"number of definitions matching these filters before MCP pagination"`
 	Count          int                             `json:"count" jsonschema:"number of definitions returned in this page"`
 	Definitions    []ObjectConfigKeywordDefinition `json:"definitions" jsonschema:"supported node configuration keyword definitions in deterministic order"`
 	NextCursor     string                          `json:"next_cursor,omitempty" jsonschema:"opaque cursor to pass unchanged for the next page with the same node and filters"`
 	Truncated      bool                            `json:"truncated" jsonschema:"whether definitions remain after this page"`
 	MissingOptions []string                        `json:"missing_options,omitempty" jsonschema:"the options asked that no definition of these filters holds, by name or alias"`
+	Groups         []ObjectConfigKeywordGroup      `json:"groups,omitzero" jsonschema:"the groups the definitions of this page name, each with the strategies of the group, sorted by order, driver and id; absent from daemons before v3.0.0-rc60, which give no group"`
 }
 
 type UpdateNodeConfigOptions struct {
@@ -134,7 +135,7 @@ func (s *Service) ListNodeConfigKeywords(ctx context.Context, options ListNodeCo
 	}
 	return NodeConfigKeywordDefinitionList{
 		Provenance: page.Provenance, Node: options.Node, Filters: page.Filters, Total: page.Total, Count: page.Count, Definitions: page.Definitions,
-		NextCursor: page.NextCursor, Truncated: page.Truncated, MissingOptions: page.MissingOptions,
+		NextCursor: page.NextCursor, Truncated: page.Truncated, MissingOptions: page.MissingOptions, Groups: page.Groups,
 	}, nil
 }
 

@@ -114,14 +114,17 @@ func TestUpdateNodeConfigWritesAndReadsTheKeywordsAgain(t *testing.T) {
 
 func TestListNodeConfigKeywordsReadsTheNodeCatalog(t *testing.T) {
 	definition := validDaemonObjectConfigKeywordDefinition()
-	definition.Section, definition.Option = "node", "comment"
-	client := &nodeConfigClient{catalog: marshalObjectConfigKeywordResponse(t, []daemonObjectConfigKeywordDefinition{definition})}
+	definition.Section, definition.Option, definition.Group = "node", "comment", "identity"
+	client := &nodeConfigClient{catalog: marshalKeywordResponseWithGroups(t, []daemonObjectConfigKeywordDefinition{definition}, []daemonObjectConfigKeywordGroup{keywordGroup("", "identity", 10)})}
 	result, err := New(client).ListNodeConfigKeywords(context.Background(), ListNodeConfigKeywordsOptions{Node: "n2", Option: "comment"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if client.reads[0] != "/api/node/name/n2/config/keywords" || client.query.Get("option") != "comment" || result.Node != "n2" || result.Total != 1 || result.Definitions[0].Option != "comment" {
 		t.Fatalf("%v %v %+v", client.reads, client.query, result)
+	}
+	if len(result.Groups) != 1 || result.Groups[0].ID != "identity" {
+		t.Errorf("groups = %+v, want the group of the definition", result.Groups)
 	}
 	if _, err := New(&nodeConfigClient{}).ListNodeConfigKeywords(context.Background(), ListNodeConfigKeywordsOptions{Node: "n2", Driver: "hb", Section: "hb#1"}); err == nil {
 		t.Fatal("driver and section accepted together")

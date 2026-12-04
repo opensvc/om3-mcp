@@ -387,10 +387,27 @@ Example input:
       "recorded": false,
       "arithmetic": false,
       "required": true,
-      "minimal": true
+      "minimal": true,
+      "stop_to_change": false,
+      "provisioning_required": false,
+      "grant": "root",
+      "grant_doc": "Requires the root grant.",
+      "grant_always": true,
+      "group": "image"
     }
   ],
-  "truncated": false
+  "truncated": false,
+  "groups": [
+    {
+      "id": "image",
+      "driver": "container.docker",
+      "name": "Image",
+      "text": "The image the container runs.",
+      "order": 10,
+      "required": false,
+      "strategies": []
+    }
+  ]
 }
 ```
 
@@ -400,6 +417,45 @@ identifies applicable object kinds. `redact_secret=true` describes how OpenSVC
 must redact a future configured value; this tool itself returns no configured
 secret value. An empty definition `section` identifies a generic object keyword
 such as `comment`; it is preserved as a source fact.
+
+Each definition also tells what a change of it needs. A field is absent
+from a daemon that does not know it, which always sends those it knows: a
+`false` or an empty value is what the daemon says, an absence says nothing.
+
+| Field | Since | Meaning |
+|---|---|---|
+| `stop_to_change` | v3.0.0-rc49 | The value says what the resource holds on a node once started, as a mount point or an address: a change is refused, 403, while the resource is up on a node, which must be stopped first. `false` does not say a change is accepted: a change of `type` or `disable`, and the removal of the section, of a resource up are refused too. Older daemons accept the change, and leave in place what the former value set up |
+| `provisioning_required` | v3.0.0-rc54 | The provision of the resource fails without a value, as the size of a logical volume; unlike `required`, a resource configured on what a sysadmin provisioned runs without it |
+| `grant`, `grant_doc`, `grant_always` | v3.0.0-rc54 | The grant a user must hold to set the keyword of an object, such as `root`, empty when any user granted on the namespace may, and for node keywords; `grant_doc` the sentence of the documentation, which tells when only some values need it, `grant_always` false then. Older daemons, from v3.0.0-rc35, require grants they do not tell |
+| `group` | v3.0.0-rc60 | The id of the group of the keyword, described in `groups` |
+| `references` | v3.0.0-rc63 | For a value naming resources: their driver `groups`, and the `shape` the value writes them in, `rid`, `rids` or `requires` (`ip#0 fs#0(down,stdby down)`); absent otherwise |
+
+`groups`, from v3.0.0-rc60, describes the groups the definitions of the page
+name, each once, sorted by order, driver and id, with its strategies. A
+section follows a strategy by setting one of its `uses`, its `when` holding,
+as `topology=flex`. It must then set its `requires`, unless it sets one of
+its `requires_unless` (v3.0.0-rc73); an option of its `excludes` set next to
+one of its `uses` is warned of. A `required` group refuses a section
+following none of its strategies. `required` and `requires` are of
+v3.0.0-rc63 on. The validation is the one of `core/xconfig/validate.go`, and
+`validate_object_config` tells its alerts.
+
+The MCP matches a definition to its groups as the daemon does
+(`core/object/keyword_groups.go`), among the groups of its id. For a
+definition of no section, the group of no driver, else every group of the
+id. For a definition naming no type, as a keyword of the object a driver
+copies, such as `comment`: the group of no driver, else the groups the
+drivers of its section declare. Else, for each of its types, the group the
+driver of its section and of that type declares, the section alone for a
+driver of no type, as `volume`, else the group of no driver. The texts of the
+groups count in the bound of a page. An older daemon gives no `groups`: the
+field is absent.
+
+With a `section` filter, an `option` filter is applied by the MCP, as
+`options` is: the daemon answers a section and an option with the keyword of
+the driver manifest, its section and types left out, so that its group is not
+found and its grant is the one of no section, which may differ from the grant
+of the section.
 
 The MCP requires `aliases`, `candidates`, `depends`, `kinds`, and `types` to be
 JSON arrays, including when empty. A daemon regression that serializes one of
