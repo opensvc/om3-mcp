@@ -46,6 +46,28 @@ drivers or change daemon state.
 The daemon must honor the `redact-secrets` query parameter. A daemon that
 ignores it can return an unredacted file and must not be used with this tool.
 
+The daemon redacts only the keywords it declares secret: a URL may still hold
+credentials, as the `url` of a store or a proxy. The MCP leaves them out, before
+the output limit, so a cut never keeps part of a credential:
+
+- the `url` of a `store#<name>` section, and the one of the `DEFAULT` section,
+  which a store section without one inherits, is given as `get_object_status`
+  gives the URL of a store: an absolute path as it is, a `<scheme>://` URL
+  without its user information, query and fragment, a URL that does not parse
+  by its scheme alone, as `s3://…`, and anything else as `…`. Only a URL with
+  something to leave out is rewritten, on its key line, its inline comment
+  dropped with it. The MCP reads the file as om3 reads it: a byte order mark,
+  and a value continued on later lines, through a trailing backslash, an
+  indentation or a `"""` or backtick quote, replaced whole; the rewritten
+  value is quoted when an indented line follows, and keeps the spacing and
+  the line ending of the file;
+- every other `<scheme>://` URL of the file, comments included, as a proxy,
+  a heartbeat relay or the URL of the collector, is given without its user
+  information.
+
+`urls_redacted` counts them. A user is left out as a password is: a `sftp`
+store naming one counts.
+
 #### Input and output
 
 The input is an empty JSON object. There is no selector, pagination, node
@@ -55,10 +77,11 @@ impersonation, or redaction switch.
 |---|---|
 | `provenance` | Daemon API source and MCP collection time |
 | `content` | Raw redacted configuration text, limited to 65,536 bytes and cut only at a valid UTF-8 boundary |
-| `size_bytes` | Complete file size received from the daemon before MCP output truncation |
+| `size_bytes` | Complete file size, once the URLs are redacted, before MCP output truncation |
 | `returned_bytes` | Number of bytes present in `content` |
 | `truncated` | Whether the MCP omitted bytes after its 65,536-byte output limit |
 | `redaction_requested` | Always `true`; confirms that the MCP sent `redact-secrets=true` |
+| `urls_redacted` | The number of URLs given without their credentials, as above; absent when none |
 
 The HTTP client rejects file responses above 1 MiB, invalid UTF-8, and media
 types other than `application/octet-stream`. This transport ceiling is separate
@@ -191,7 +214,8 @@ Reported node fields include:
 - agent, API and compatibility versions, leader and overload flags;
 - boot, freeze, leave, and rejoin timestamps;
 - the generation vector, sorted by node and limited to 200;
-- arbitrator name, URL, exact status, and weight, limited to 50;
+- arbitrator name, URL without its user information, exact status, and
+  weight, limited to 50;
 - exact monitor state and expectations, their timestamps, session and
   orchestration identifiers, and completion flag;
 - load, memory, swap, score, memory/swap thresholds, and daemon PID/start time;

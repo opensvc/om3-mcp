@@ -124,7 +124,9 @@ file as `application/octet-stream`:
   same node, 409 naming them.
 - **Result.** `created`, `last_modified`, `flagged_stopped`, and the file
   created read again through the daemon with secret redaction, bounded as
-  `get_cluster_config` bounds its file.
+  `get_cluster_config` bounds its file; the `url` of a store is given without
+  its credentials, and every other URL without its user information, as
+  `get_cluster_config` gives them, `urls_redacted` counting them.
 - Annotated destructive, and not idempotent: a client asks the user to
   confirm it, with its preview, the file as given (see
   [preview tools](previews.md)); the resources it declares may take a value

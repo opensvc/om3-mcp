@@ -151,7 +151,7 @@ func RegisterNodeTools(registrar *Registrar, service *core.Service) error {
 		&mcp.Tool{
 			Name:        "get_node_config",
 			Title:       "Get node configuration",
-			Description: "Read the bounded raw OpenSVC node configuration file for one exact node; get_node_config_keywords reads it by keyword. The MCP always requests daemon-side secret redaction, returns at most 65536 bytes, and does not interpret the configuration. Requires root access to the daemon endpoint.",
+			Description: "Read the bounded raw OpenSVC node configuration file for one exact node; get_node_config_keywords reads it by keyword. The MCP always requests daemon-side secret redaction, gives the URLs the daemon keeps without their credentials, the url of a store without its user information, query and fragment, and every other URL, comments included, without its user information, returns at most 65536 bytes, and does not otherwise interpret the configuration. Requires root access to the daemon endpoint.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetNodeConfigInput) (*mcp.CallToolResult, GetNodeConfigOutput, error) {

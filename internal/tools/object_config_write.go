@@ -69,7 +69,7 @@ func RegisterObjectConfigWriteTools(registrar *Registrar, service *core.Service)
 				"Nothing is provisioned or started: provision_object does it next. An object the daemon would start on its own, orchestrate ha or start, is flagged stopped on the node that created it, so that it does not start before anything is asked of it: flagged_stopped says so. " +
 				"Start from the configuration of a similar object, which get_object_config gives, rather than from memory; check the keywords of each resource with one list_object_config_keywords call, its driver and options. " +
 				"The daemon refuses, with the reason: an object that exists, whose configuration update_object_config changes; a configuration it does not accept, 400; resources holding a value a resource of another object holds on the same node, a mount point, a block device, a volume group or an address, 409 naming them. " +
-				"Returns the configuration created, read again with the secrets redacted. " +
+				"Returns the configuration created, read again with the secrets redacted and its URLs without their credentials. " +
 				configWriteAccess,
 			Annotations: actionAnnotations(true, false),
 		},

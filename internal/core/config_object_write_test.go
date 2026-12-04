@@ -197,6 +197,18 @@ func TestCreateObjectPostsTheFileAndReadsItAgain(t *testing.T) {
 	}
 }
 
+// A store created is read again with its url without its credentials.
+func TestCreateObjectReadsAStoreAgainWithoutItsCredentials(t *testing.T) {
+	client := &configWriteClient{header: http.Header{}, file: "[DEFAULT]\nid = new\ntype = plakar\nurl = s3://AKIA:secret@s3.example/b\n"}
+	result, err := New(client).CreateObject(context.Background(), CreateObjectOptions{Path: "test/store/backup", Config: "[DEFAULT]\ntype = plakar\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Content != "[DEFAULT]\nid = new\ntype = plakar\nurl = s3://s3.example/b\n" || result.URLsRedacted != 1 {
+		t.Fatalf("result %+v", result)
+	}
+}
+
 func TestCreateObjectRefusals(t *testing.T) {
 	for name, options := range map[string]CreateObjectOptions{
 		"no config":   {Path: "test/svc/web"},

@@ -41,8 +41,8 @@ Every preview returns the same `Preview` result:
   compute from, a change that changes nothing, in English, and `note_keys`
   name its notes for a client to say them in its own language: `not_set`,
   `empty_or_not_set`, `secret`, `applied_after_file`,
-  `section_deleted_first`, `current_too_long`, `current_redacted`, the
-  URL of a store read without its credentials, `after_uncomputed`,
+  `section_deleted_first`, `current_too_long`, `current_redacted`, a
+  value read without the credentials of its URL, `after_uncomputed`,
   `not_in_list`, `already_in_list`, `empty_index`, `index_past_words`.
 - `deleted`: the sections deleted, with the keys they hold, read now, and
   `secrets_omitted`, the secret keys among them, never named.
