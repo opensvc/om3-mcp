@@ -202,32 +202,39 @@ func TestGetInstanceStatusRejectsInvalidInputsBeforeDaemonCall(t *testing.T) {
 
 func TestGetInstanceStatusRejectsMalformedDaemonData(t *testing.T) {
 	tests := map[string]string{
-		"invalid JSON":          `{`,
-		"null data":             `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":null}`,
-		"missing config":        `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{}}`,
-		"null config":           `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{"config":null}}`,
-		"unexpected kind":       strings.Replace(instanceStatusPayload, `"kind":"InstanceItem"`, `"kind":"InstanceList"`, 1),
-		"unexpected node":       strings.Replace(instanceStatusPayload, `"node":"node-a"`, `"node":"node-b"`, 1),
-		"unexpected object":     strings.Replace(instanceStatusPayload, `"object":"prod/svc/app"`, `"object":"prod/svc/other"`, 1),
-		"missing checksum":      strings.Replace(instanceStatusPayload, `"csum":"test-checksum",`, "", 1),
-		"wrong scope":           strings.Replace(instanceStatusPayload, `"scope":["node-b","node-a"]`, `"scope":"node-a"`, 1),
-		"null scope":            strings.Replace(instanceStatusPayload, `"scope":["node-b","node-a"]`, `"scope":null`, 1),
-		"fractional integer":    strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":1.5`, 1),
-		"overflow integer":      strings.Replace(instanceStatusPayload, `"memory":9007199254740993`, `"memory":9223372036854775808`, 1),
-		"missing monitor state": strings.Replace(instanceStatusPayload, `"state":"future-state",`, "", 1),
-		"invalid date":          strings.Replace(instanceStatusPayload, `"updated_at":"2026-09-28T11:40:57.064043402+02:00"`, `"updated_at":"not-a-date"`, 1),
-		"invalid options":       strings.Replace(instanceStatusPayload, `"global_expect_options":null`, `"global_expect_options":[]`, 1),
-		"wrong resource flag":   strings.Replace(instanceStatusPayload, `"is_disabled":false`, `"is_disabled":"false"`, 1),
-		"missing resource type": strings.Replace(instanceStatusPayload, `"type":"app.forking",`, "", 1),
-		"invalid resources":     `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{"config":{"csum":"test","priority":0,"scope":[],"resources":[]}}}`,
-		"blocker of no reason":  strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","start_blocker":{"resync":true},`, 1),
-		"blocker of a text":     strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","start_blocker":"blocked",`, 1),
-		"wrong config error":    strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","config_error":{},`, 1),
-		"wrong frozen scope":    strings.Replace(instanceStatusPayload, `"frozen_at":null,`, `"frozen_at":null,"frozen_scope":1,`, 1),
-		"wrong state reason":    strings.Replace(instanceStatusPayload, `"state":"future-state"`, `"state":"future-state","state_reason":[]`, 1),
-		"wrong start timeout":   strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"start_timeout":"90s"`, 1),
-		"wrong affinity":        strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"hard_affinity":"prod/svc/db"`, 1),
-		"wrong provision flag":  strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"provision_disabled":"true"`, 1),
+		"invalid JSON":           `{`,
+		"null data":              `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":null}`,
+		"missing config":         `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{}}`,
+		"null config":            `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{"config":null}}`,
+		"unexpected kind":        strings.Replace(instanceStatusPayload, `"kind":"InstanceItem"`, `"kind":"InstanceList"`, 1),
+		"unexpected node":        strings.Replace(instanceStatusPayload, `"node":"node-a"`, `"node":"node-b"`, 1),
+		"unexpected object":      strings.Replace(instanceStatusPayload, `"object":"prod/svc/app"`, `"object":"prod/svc/other"`, 1),
+		"missing checksum":       strings.Replace(instanceStatusPayload, `"csum":"test-checksum",`, "", 1),
+		"wrong scope":            strings.Replace(instanceStatusPayload, `"scope":["node-b","node-a"]`, `"scope":"node-a"`, 1),
+		"null scope":             strings.Replace(instanceStatusPayload, `"scope":["node-b","node-a"]`, `"scope":null`, 1),
+		"fractional integer":     strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":1.5`, 1),
+		"overflow integer":       strings.Replace(instanceStatusPayload, `"memory":9007199254740993`, `"memory":9223372036854775808`, 1),
+		"missing monitor state":  strings.Replace(instanceStatusPayload, `"state":"future-state",`, "", 1),
+		"invalid date":           strings.Replace(instanceStatusPayload, `"updated_at":"2026-09-28T11:40:57.064043402+02:00"`, `"updated_at":"not-a-date"`, 1),
+		"invalid options":        strings.Replace(instanceStatusPayload, `"global_expect_options":null`, `"global_expect_options":[]`, 1),
+		"wrong resource flag":    strings.Replace(instanceStatusPayload, `"is_disabled":false`, `"is_disabled":"false"`, 1),
+		"missing resource type":  strings.Replace(instanceStatusPayload, `"type":"app.forking",`, "", 1),
+		"invalid resources":      `{"kind":"InstanceItem","meta":{"node":"node-a","object":"prod/svc/app"},"data":{"config":{"csum":"test","priority":0,"scope":[],"resources":[]}}}`,
+		"blocker of no reason":   strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","start_blocker":{"resync":true},`, 1),
+		"blocker of a text":      strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","start_blocker":"blocked",`, 1),
+		"wrong config error":     strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","config_error":{},`, 1),
+		"wrong frozen scope":     strings.Replace(instanceStatusPayload, `"frozen_at":null,`, `"frozen_at":null,"frozen_scope":1,`, 1),
+		"wrong state reason":     strings.Replace(instanceStatusPayload, `"state":"future-state"`, `"state":"future-state","state_reason":[]`, 1),
+		"wrong start timeout":    strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"start_timeout":"90s"`, 1),
+		"holds of a list":        strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`, `"restart_delay":500000000,"holds":["/srv"]}`, 1),
+		"wrong depends on peers": strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","depends_on_peers":"yes",`, 1),
+		"wrong is shared":        strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`, `"restart_delay":500000000,"is_shared":1}`, 1),
+		"uses of a text":         strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`, `"restart_delay":500000000,"uses":"prod/cfg/a"}`, 1),
+		"holds of a text":        strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`, `"restart_delay":500000000,"holds":{"mnt":"/srv"}}`, 1),
+		"holds of a number":      strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`, `"restart_delay":500000000,"holds":{"mnt":[1]}}`, 1),
+		"wrong sync scope":       strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","sync_scope":1,`, 1),
+		"wrong affinity":         strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"hard_affinity":"prod/svc/db"`, 1),
+		"wrong provision flag":   strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"provision_disabled":"true"`, 1),
 	}
 	for name, payload := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -560,6 +567,89 @@ func TestGetInstanceStatusBoundsTheAffinities(t *testing.T) {
 				t.Errorf("%d values, first %q, truncations %+v", len(values), values[0], result.Truncations)
 			}
 		})
+	}
+}
+
+// A resource tells what it holds as configured, by class code, values
+// sorted, whether it is shared and the objects it uses; its status, the block
+// devices it holds while up, whether it reads the peers, and, for a kvm
+// container, the scope of its files; a daemon leaving them out, they are
+// absent.
+func TestGetInstanceStatusGivesWhatAResourceHolds(t *testing.T) {
+	payload := strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`,
+		`"restart_delay":500000000,"is_shared":true,"holds":{"ctr":["vm-b","vm-a"],"bdev":["/dev/sdb"]},"uses":["prod/sec/b","prod/cfg/a"]}`, 1)
+	payload = strings.Replace(payload, `"type":"app.forking","label":"worker",`,
+		`"type":"container.kvm","label":"worker","holds":{"bdev":["/dev/sdc","/dev/sdb"]},"depends_on_peers":true,"sync_scope":"vm-a",`, 1)
+	client := &recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: payload}
+	result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	configured := result.Config.Resources["app#1"]
+	if configured.IsShared == nil || !*configured.IsShared ||
+		!reflect.DeepEqual(configured.Holds, map[string][]string{"ctr": {"vm-a", "vm-b"}, "bdev": {"/dev/sdb"}}) ||
+		!reflect.DeepEqual(configured.Uses, []string{"prod/cfg/a", "prod/sec/b"}) {
+		t.Errorf("configured resource = %+v", configured)
+	}
+	status := result.Status.Resources["app#1"]
+	if !reflect.DeepEqual(status.Holds, map[string][]string{"bdev": {"/dev/sdb", "/dev/sdc"}}) || status.DependsOnPeers == nil || !*status.DependsOnPeers || status.SyncScope != "vm-a" {
+		t.Errorf("resource status = %+v", status)
+	}
+
+	result, err = New(&recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: instanceStatusPayload}).
+		GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, field := range []string{"is_shared", `"holds"`, `"uses"`, "depends_on_peers", "sync_scope"} {
+		if strings.Contains(string(encoded), field) {
+			t.Errorf("result holds %s the daemon left out: %s", field, encoded)
+		}
+	}
+}
+
+// What a resource holds and uses is bounded: 20 classes, 100 values each, a
+// value shortened past 1024 code points, 200 objects used, every shortening
+// recorded; a scope of files longer than an identity is refused.
+func TestGetInstanceStatusBoundsWhatAResourceHolds(t *testing.T) {
+	var classes, values, uses []string
+	for n := range 21 {
+		classes = append(classes, fmt.Sprintf(`"c%02d":["v"]`, n))
+	}
+	for n := range 101 {
+		values = append(values, fmt.Sprintf(`"/dev/d%03d"`, n))
+	}
+	for n := range 201 {
+		uses = append(uses, fmt.Sprintf(`"prod/cfg/c%03d"`, n))
+	}
+	payload := strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`,
+		`"restart_delay":500000000,"holds":{`+strings.Join(classes, ",")+`},"uses":[`+strings.Join(uses, ",")+`]}`, 1)
+	payload = strings.Replace(payload, `"type":"app.forking","label":"worker",`,
+		`"type":"app.forking","label":"worker","holds":{"bdev":[`+strings.Join(values, ",")+`],"zz":["/`+strings.Repeat("x", 1100)+`"]},`, 1)
+	client := &recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: payload}
+	result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	want := []InstanceTruncation{
+		{Path: "/config/resources/app#1/holds", Kind: "collection", OriginalCount: 21, ReturnedCount: 20},
+		{Path: "/config/resources/app#1/uses", Kind: "collection", OriginalCount: 201, ReturnedCount: 200},
+		{Path: "/status/resources/app#1/holds/bdev", Kind: "collection", OriginalCount: 101, ReturnedCount: 100},
+		{Path: "/status/resources/app#1/holds/zz/0", Kind: "text", OriginalCount: 1101, ReturnedCount: 1024},
+	}
+	if len(result.Config.Resources["app#1"].Holds) != 20 || len(result.Config.Resources["app#1"].Uses) != 200 ||
+		len(result.Status.Resources["app#1"].Holds["bdev"]) != 100 || !reflect.DeepEqual(result.Truncations, want) {
+		t.Errorf("truncations = %+v", result.Truncations)
+	}
+
+	long := strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","sync_scope":"`+strings.Repeat("v", 513)+`",`, 1)
+	if _, err := New(&recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: long}).
+		GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"}); err == nil {
+		t.Error("a scope of files of 513 code points was not refused")
 	}
 }
 

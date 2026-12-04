@@ -103,11 +103,14 @@ type InstanceConfigDetail struct {
 }
 
 type InstanceResourceConfig struct {
-	IsDisabled   bool   `json:"is_disabled" jsonschema:"exact configuration disabled flag"`
-	IsMonitored  bool   `json:"is_monitored" jsonschema:"exact configuration monitor flag"`
-	IsStandby    bool   `json:"is_standby" jsonschema:"exact configuration standby flag"`
-	Restart      *int64 `json:"restart,omitempty" jsonschema:"configured automatic restart count when supplied"`
-	RestartDelay *int64 `json:"restart_delay,omitempty" jsonschema:"configured restart delay in nanoseconds when supplied"`
+	IsDisabled   bool                `json:"is_disabled" jsonschema:"exact configuration disabled flag"`
+	IsMonitored  bool                `json:"is_monitored" jsonschema:"exact configuration monitor flag"`
+	IsStandby    bool                `json:"is_standby" jsonschema:"exact configuration standby flag"`
+	Restart      *int64              `json:"restart,omitempty" jsonschema:"configured automatic restart count when supplied"`
+	RestartDelay *int64              `json:"restart_delay,omitempty" jsonschema:"configured restart delay in nanoseconds when supplied"`
+	IsShared     *bool               `json:"is_shared,omitempty" jsonschema:"true when the resource is shared and holds something: what it holds is reachable from every node, and held on every one. Absent says nothing: a shared resource disabled, or holding nothing as configured, does not publish it, nor daemons before v3.0.0-rc54"`
+	Holds        map[string][]string `json:"holds,omitzero" jsonschema:"bounded values the resource holds on the node publishing the configuration, or on every node when shared, as configured, by class code: mnt a mount point, bdev a block device, vg, lv, zpool, zfs, md, file, dm, drbd, rbd, diskid, ctr a container name, ip, export, vol a volume used alone, svol a volume shared, which two objects may both hold, a class of a newer daemon said as it is, values sorted: a configuration of another object holding one of them on the same node is refused; none for a disabled resource; absent when none, and from daemons before v3.0.0-rc54"`
+	Uses         []string            `json:"uses,omitzero" jsonschema:"bounded objects the resource uses, as the node evaluates the configuration, sorted: the datastores it reads, a datastore named by a pattern being the pattern, the vol object of a volume, and with later daemons the store of a sync, registry, network and array objects; none for a disabled resource; absent when none, and from daemons before v3.0.0-rc70"`
 }
 
 type InstanceScheduleConfig struct {
@@ -194,24 +197,27 @@ type InstanceStatusFields struct {
 }
 
 type InstanceResourceDetail struct {
-	Type         string                      `json:"type" jsonschema:"exact resource driver type"`
-	Label        string                      `json:"label" jsonschema:"bounded resource label"`
-	Status       string                      `json:"status" jsonschema:"exact resource status"`
-	Provisioned  InstanceResourceProvisioned `json:"provisioned" jsonschema:"published resource provisioning state and timestamp"`
-	Disable      *bool                       `json:"disable,omitempty" jsonschema:"disabled flag from status when supplied"`
-	Monitor      *bool                       `json:"monitor,omitempty" jsonschema:"monitor flag from status when supplied"`
-	Optional     *bool                       `json:"optional,omitempty" jsonschema:"optional flag from status when supplied"`
-	Standby      *bool                       `json:"standby,omitempty" jsonschema:"standby flag from status when supplied"`
-	Encap        *bool                       `json:"encap,omitempty" jsonschema:"encapsulation flag from status when supplied"`
-	Stopped      *bool                       `json:"stopped,omitempty" jsonschema:"intentional stop flag from status when supplied"`
-	Subset       *string                     `json:"subset,omitempty" jsonschema:"reported resource subset when supplied"`
-	Tags         []string                    `json:"tags,omitzero" jsonschema:"bounded resource tags sorted by exact value"`
-	Log          []ResourceLogEntry          `json:"log,omitzero" jsonschema:"bounded status messages in daemon-provided order"`
-	Info         map[string]any              `json:"info,omitzero" jsonschema:"bounded driver facts preserving JSON value types"`
-	Datastores   []string                    `json:"datastores,omitzero" jsonschema:"bounded datastore references sorted by exact path"`
-	Files        []InstanceResourceFile      `json:"files,omitzero" jsonschema:"bounded replicated file metadata sorted by name checksum timestamp and ingest flag"`
-	StartBlocker *ResourceStartBlocker       `json:"start_blocker,omitempty" jsonschema:"what would refuse a start of the resource on this node now; absent when nothing would, or with a daemon that does not report it"`
-	ConfigError  string                      `json:"config_error,omitempty" jsonschema:"bounded configuration error the undef status of the resource is due to, its start refusing that configuration; absent when there is none, or with a daemon that does not report it"`
+	Type           string                      `json:"type" jsonschema:"exact resource driver type"`
+	Label          string                      `json:"label" jsonschema:"bounded resource label"`
+	Status         string                      `json:"status" jsonschema:"exact resource status"`
+	Provisioned    InstanceResourceProvisioned `json:"provisioned" jsonschema:"published resource provisioning state and timestamp"`
+	Disable        *bool                       `json:"disable,omitempty" jsonschema:"disabled flag from status when supplied"`
+	Monitor        *bool                       `json:"monitor,omitempty" jsonschema:"monitor flag from status when supplied"`
+	Optional       *bool                       `json:"optional,omitempty" jsonschema:"optional flag from status when supplied"`
+	Standby        *bool                       `json:"standby,omitempty" jsonschema:"standby flag from status when supplied"`
+	Encap          *bool                       `json:"encap,omitempty" jsonschema:"encapsulation flag from status when supplied"`
+	Stopped        *bool                       `json:"stopped,omitempty" jsonschema:"intentional stop flag from status when supplied"`
+	Subset         *string                     `json:"subset,omitempty" jsonschema:"reported resource subset when supplied"`
+	Tags           []string                    `json:"tags,omitzero" jsonschema:"bounded resource tags sorted by exact value"`
+	Log            []ResourceLogEntry          `json:"log,omitzero" jsonschema:"bounded status messages in daemon-provided order"`
+	Info           map[string]any              `json:"info,omitzero" jsonschema:"bounded driver facts preserving JSON value types"`
+	Datastores     []string                    `json:"datastores,omitzero" jsonschema:"bounded datastore references sorted by exact path"`
+	Files          []InstanceResourceFile      `json:"files,omitzero" jsonschema:"bounded replicated file metadata sorted by name checksum timestamp and ingest flag"`
+	SyncScope      string                      `json:"sync_scope,omitempty" jsonschema:"the evaluated name of what the replicated files belong to, the container name for kvm, lxc and vbox: a node fetches the files from a peer only when the resource has the same value on both; absent for the other drivers, and from daemons before v3.0.0-rc54"`
+	Holds          map[string][]string         `json:"holds,omitzero" jsonschema:"bounded block devices the resource holds on the node while up or stdby up, the ones it exposes and the ones it is made on, each by its named and its resolved path, class bdev: they complete the holds of the configuration, a mount point or an address being there only; absent when none, when the resource is down, and from daemons before v3.0.0-rc54"`
+	DependsOnPeers *bool                       `json:"depends_on_peers,omitempty" jsonschema:"true when the status reads a state the actions of the peer instances change, as a scsi reservation or the roles of a replicated device: the daemon evaluates it again when a peer instance status changes; absent when false, and from daemons before v3.0.0-rc42"`
+	StartBlocker   *ResourceStartBlocker       `json:"start_blocker,omitempty" jsonschema:"what would refuse a start of the resource on this node now; absent when nothing would, or with a daemon that does not report it"`
+	ConfigError    string                      `json:"config_error,omitempty" jsonschema:"bounded configuration error the undef status of the resource is due to, its start refusing that configuration; absent when there is none, or with a daemon that does not report it"`
 }
 
 type InstanceResourceProvisioned struct {
@@ -364,9 +370,13 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 	listOf := func(element *instanceStatusShape, limit int, order ...string) *instanceStatusShape {
 		return &instanceStatusShape{kind: "list", element: element, limit: limit, order: order}
 	}
+	// The values a resource holds, by class code: a few classes, each of a
+	// few values, shortened rather than refused.
+	holds := mapOf(listOf(&instanceStatusShape{kind: "text", limit: 1024}, 100, ""), 20)
 	resourceConfig := object(map[string]*instanceStatusShape{
 		"is_disabled": boolean, "is_monitored": boolean, "is_standby": boolean,
 		"restart": integer, "restart_delay": integer,
+		"is_shared": boolean, "holds": holds, "uses": listOf(identity, 200, ""),
 	}, "is_disabled", "is_monitored", "is_standby")
 	schedule := object(map[string]*instanceStatusShape{
 		"key": identity, "action": identity, "schedule": text, "max_parallel": integer,
@@ -417,6 +427,7 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 			"reason": {kind: "text", limit: 2048}, "resync": boolean, "path": identity,
 		}, "reason"),
 		"config_error": {kind: "text", limit: 2048},
+		"sync_scope":   identity, "holds": holds, "depends_on_peers": boolean,
 	}, "type", "label", "status", "provisioned")
 	status := object(map[string]*instanceStatusShape{
 		"avail": identity, "overall": identity, "provisioned": identity,

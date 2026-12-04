@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -13,6 +15,12 @@ const (
 	defaultListObjectResourcesLimit = 100
 	maxListObjectResourcesLimit     = 200
 	maxResourceLogEntries           = 20
+	// The bounds of what a resource holds and uses, as get_instance_status
+	// sets them.
+	maxResourceHoldClasses = 20
+	maxResourceHoldValues  = 100
+	maxResourceHoldRunes   = 1024
+	maxResourceUses        = 200
 )
 
 type ListObjectResourcesOptions struct {
@@ -54,6 +62,13 @@ type ObjectResourceStatus struct {
 	LogsTruncated    bool                  `json:"logs_truncated" jsonschema:"whether additional resource status messages were omitted"`
 	StartBlocker     *ResourceStartBlocker `json:"start_blocker,omitempty" jsonschema:"what would refuse a start of the resource on this node now; absent when nothing would, or with a daemon that does not report it"`
 	ConfigError      string                `json:"config_error,omitempty" jsonschema:"the configuration error the undef status of the resource is due to, its start refusing that configuration; absent when there is none, or with a daemon that does not report it"`
+	// ConfiguredHolds and Holds are what the resource holds, as configured
+	// and as found running, bounded as get_instance_status bounds them.
+	ConfiguredHolds map[string][]string `json:"configured_holds,omitzero" jsonschema:"bounded values the resource holds on the node publishing the configuration, or on every node when shared, as configured, by class code: mnt a mount point, bdev a block device, vg, lv, zpool, zfs, md, file, dm, drbd, rbd, diskid, ctr a container name, ip, export, vol a volume used alone, svol a volume shared, which two objects may both hold, a class of a newer daemon said as it is, values sorted: a configuration of another object holding one of them on the same node is refused; none for a disabled resource; absent when none, and from daemons before v3.0.0-rc54"`
+	Holds           map[string][]string `json:"holds,omitzero" jsonschema:"bounded block devices the resource holds on the node while up or stdby up, the ones it exposes and the ones it is made on, each by its named and its resolved path, class bdev: they complete the holds of the configuration, a mount point or an address being there only; absent when none, when the resource is down, and from daemons before v3.0.0-rc54"`
+	Uses            []string            `json:"uses,omitzero" jsonschema:"bounded objects the resource uses, as the node evaluates the configuration, sorted: the datastores it reads, a datastore named by a pattern being the pattern, the vol object of a volume, and with later daemons the store of a sync, registry, network and array objects; none for a disabled resource; absent when none, and from daemons before v3.0.0-rc70"`
+	HoldsTruncated  bool                `json:"holds_truncated,omitempty" jsonschema:"whether values of configured_holds or holds were left out, after 20 classes or 100 values of a class, or a value shortened past 1024 code points; get_instance_status bounds them the same"`
+	UsesTruncated   bool                `json:"uses_truncated,omitempty" jsonschema:"whether objects of uses were left out after 200"`
 }
 
 // ResourceStartBlocker is what would refuse a start of a resource on its node
@@ -71,6 +86,7 @@ type ResourceConfigFlags struct {
 	IsDisabled  bool `json:"is_disabled" jsonschema:"the exact disabled flag reported in the resource config section"`
 	IsMonitored bool `json:"is_monitored" jsonschema:"the exact monitored flag reported in the resource config section"`
 	IsStandby   bool `json:"is_standby" jsonschema:"the exact standby flag reported in the resource config section"`
+	IsShared    bool `json:"is_shared,omitempty" jsonschema:"true when the resource is shared and holds something: what it holds is reachable from every node, and held on every one. Absent says nothing: a shared resource disabled, or holding nothing as configured, does not publish it, nor daemons before v3.0.0-rc54"`
 }
 
 type ResourceStatusFlags struct {
@@ -79,6 +95,8 @@ type ResourceStatusFlags struct {
 	Optional bool `json:"optional" jsonschema:"the exact optional flag reported in the resource status section"`
 	Standby  bool `json:"standby" jsonschema:"the exact standby flag reported in the resource status section"`
 	Encap    bool `json:"encap" jsonschema:"the exact encapsulation flag reported in the resource status section"`
+	// DependsOnPeers is left out when false, as the daemon does.
+	DependsOnPeers bool `json:"depends_on_peers,omitempty" jsonschema:"true when the status reads a state the actions of the peer instances change, as a scsi reservation or the roles of a replicated device: the daemon evaluates it again when a peer instance status changes; absent when false, and from daemons before v3.0.0-rc42"`
 }
 
 type ResourceLogEntry struct {
@@ -96,9 +114,12 @@ type daemonResourceList struct {
 		} `json:"meta"`
 		Data struct {
 			Config *struct {
-				IsDisabled  bool `json:"is_disabled"`
-				IsMonitored bool `json:"is_monitored"`
-				IsStandby   bool `json:"is_standby"`
+				IsDisabled  bool                `json:"is_disabled"`
+				IsMonitored bool                `json:"is_monitored"`
+				IsStandby   bool                `json:"is_standby"`
+				IsShared    bool                `json:"is_shared"`
+				Holds       map[string][]string `json:"holds"`
+				Uses        []string            `json:"uses"`
 			} `json:"config"`
 			Monitor *struct {
 				Restart *struct {
@@ -122,9 +143,11 @@ type daemonResourceList struct {
 					State string `json:"state"`
 					Mtime string `json:"mtime"`
 				} `json:"provisioned"`
-				Log          []ResourceLogEntry    `json:"log"`
-				StartBlocker *ResourceStartBlocker `json:"start_blocker"`
-				ConfigError  string                `json:"config_error"`
+				Log            []ResourceLogEntry    `json:"log"`
+				StartBlocker   *ResourceStartBlocker `json:"start_blocker"`
+				ConfigError    string                `json:"config_error"`
+				Holds          map[string][]string   `json:"holds"`
+				DependsOnPeers bool                  `json:"depends_on_peers"`
 			} `json:"status"`
 		} `json:"data"`
 	} `json:"items"`
@@ -180,6 +203,15 @@ func (s *Service) ListObjectResources(ctx context.Context, options ListObjectRes
 		if item.Data.Config != nil {
 			resource.ConfigFlags = &ResourceConfigFlags{
 				IsDisabled: item.Data.Config.IsDisabled, IsMonitored: item.Data.Config.IsMonitored, IsStandby: item.Data.Config.IsStandby,
+				IsShared: item.Data.Config.IsShared,
+			}
+			var truncated bool
+			resource.ConfiguredHolds, truncated = boundedHolds(item.Data.Config.Holds)
+			resource.HoldsTruncated = resource.HoldsTruncated || truncated
+			if len(item.Data.Config.Uses) > 0 {
+				uses := slices.Sorted(slices.Values(item.Data.Config.Uses))
+				resource.UsesTruncated = len(uses) > maxResourceUses
+				resource.Uses = uses[:min(len(uses), maxResourceUses)]
 			}
 		}
 		if item.Data.Monitor != nil && item.Data.Monitor.Restart != nil {
@@ -195,7 +227,11 @@ func (s *Service) ListObjectResources(ctx context.Context, options ListObjectRes
 			resource.StatusFlags = &ResourceStatusFlags{
 				Disable: item.Data.Status.Disable, Monitor: item.Data.Status.Monitor, Optional: item.Data.Status.Optional,
 				Standby: item.Data.Status.Standby, Encap: item.Data.Status.Encap,
+				DependsOnPeers: item.Data.Status.DependsOnPeers,
 			}
+			var truncated bool
+			resource.Holds, truncated = boundedHolds(item.Data.Status.Holds)
+			resource.HoldsTruncated = resource.HoldsTruncated || truncated
 			resource.Subset = item.Data.Status.Subset
 			resource.Tags = append([]string{}, item.Data.Status.Tags...)
 			logs := item.Data.Status.Log
@@ -228,6 +264,35 @@ func (s *Service) ListObjectResources(ctx context.Context, options ListObjectRes
 	}
 	result.Provenance = s.newProvenance()
 	return result, nil
+}
+
+// boundedHolds copies the values a resource holds by class code, as
+// get_instance_status bounds them: the first maxResourceHoldClasses classes
+// by code, the first maxResourceHoldValues values of each, sorted, a value
+// shortened past maxResourceHoldRunes code points; nil for none. It says
+// whether anything was left out or shortened.
+func boundedHolds(holds map[string][]string) (map[string][]string, bool) {
+	if len(holds) == 0 {
+		return nil, false
+	}
+	classes := slices.Sorted(maps.Keys(holds))
+	truncated := len(classes) > maxResourceHoldClasses
+	bounded := make(map[string][]string, min(len(classes), maxResourceHoldClasses))
+	for _, class := range classes[:min(len(classes), maxResourceHoldClasses)] {
+		values := slices.Sorted(slices.Values(holds[class]))
+		if len(values) > maxResourceHoldValues {
+			truncated = true
+			values = values[:maxResourceHoldValues]
+		}
+		for index, value := range values {
+			if runes := []rune(value); len(runes) > maxResourceHoldRunes {
+				truncated = true
+				values[index] = string(runes[:maxResourceHoldRunes-1]) + "…"
+			}
+		}
+		bounded[class] = values
+	}
+	return bounded, truncated
 }
 
 func resourceSortKey(resource ObjectResourceStatus) string {
