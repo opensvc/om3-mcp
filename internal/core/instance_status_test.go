@@ -127,6 +127,67 @@ func TestGetInstanceStatusAllowsUnpublishedBlocksAndNonActorConfig(t *testing.T)
 	}
 }
 
+// The configuration of an object holding keys tells what it is, as the
+// object status does, the URL of a store without its credentials, redacted
+// before it is bounded, and the bounds reported in truncations.
+func TestGetInstanceStatusTellsWhatAnObjectHoldingKeysIs(t *testing.T) {
+	var many []string
+	for i := range 101 {
+		many = append(many, fmt.Sprintf(`"ns%03d"`, 100-i))
+	}
+	for _, test := range []struct {
+		name, path, config string
+		want, absent       []string
+	}{
+		{name: "store", path: "system/store/backup",
+			config: `"datastore":{"keys":2,"size":200,"share":["prod","dev"]},"store":{"type":"plakar","url":"s3://AKIA:secret@s3.example/bucket?token=t0k3n#f7x9"}`,
+			want:   []string{`"datastore":{"keys":2,"size":200,"share":["dev","prod"]}`, `"store":{"type":"plakar","url":"s3://s3.example/bucket","userinfo_redacted":true,"query_redacted":true,"fragment_redacted":true}`, `"truncated":false`},
+			absent: []string{"secret", "t0k3n", "f7x9", "AKIA", `"registry"`, "url_unreadable"}},
+		{name: "credentials past the bound", path: "system/store/long",
+			config: `"store":{"type":"plakar","url":"s3://u:` + strings.Repeat("7", 1100) + `@s3.example/bucket"}`,
+			want:   []string{`"url":"s3://s3.example/bucket","userinfo_redacted":true`}, absent: []string{"777"}},
+		{name: "unreadable", path: "system/store/scp",
+			config: `"store":{"type":"plakar","url":"backup:hunter2@sftp.example:/srv/plakar"}`,
+			want:   []string{`"store":{"type":"plakar","url":"…","url_unreadable":true}`}, absent: []string{"hunter2"}},
+		{name: "long URL and type", path: "system/store/deep",
+			config: `"store":{"type":"` + strings.Repeat("t", 2000) + `","url":"/` + strings.Repeat("d", 5000) + `"}`,
+			want: []string{`"url":"/` + strings.Repeat("d", 1022) + `…"`, `"type":"` + strings.Repeat("t", 1023) + `…"`,
+				`{"path":"/config/store/type","kind":"text","original_count":2000,"returned_count":1024}`, `{"path":"/config/store/url","kind":"text","original_count":5001,"returned_count":1024}`}},
+		{name: "registry", path: "system/registry/hub",
+			config: `"datastore":{"keys":1,"size":80},"registry":{"server":"` + strings.Repeat("s", 3000) + `","username":"puller"}`,
+			want:   []string{`"registry":{"server":"` + strings.Repeat("s", 1023) + `…","username":"puller"}`, `{"path":"/config/registry/server","kind":"text","original_count":3000,"returned_count":1024}`},
+			absent: []string{`"store"`}},
+		{name: "share cut", path: "prod/cfg/app",
+			config: `"datastore":{"keys":1,"size":5,"share":[` + strings.Join(many, ",") + `]}`,
+			want:   []string{`"share":["ns000","ns001",`, `"ns099"]}`, `"path":"/config/datastore/share"`}, absent: []string{`"ns100"`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := &recordingJSONGetter{
+				t: t, path: "/api/node/name/node-a/instance/path/" + test.path, query: url.Values{},
+				payload: `{"kind":"InstanceItem","meta":{"node":"node-a","object":"` + test.path + `"},"data":{"config":{"csum":"c","priority":0,"scope":["node-a"],"updated_at":null,` + test.config + `}}}`,
+			}
+			result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: test.path, Node: "node-a"})
+			if err != nil {
+				t.Fatalf("get instance status: %v", err)
+			}
+			encoded, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(string(encoded), want) {
+					t.Errorf("missing %s: %.800s", want, encoded)
+				}
+			}
+			for _, absent := range test.absent {
+				if strings.Contains(string(encoded), absent) {
+					t.Errorf("unexpected %s: %.800s", absent, encoded)
+				}
+			}
+		})
+	}
+}
+
 func TestGetInstanceStatusNormalizesNestedDates(t *testing.T) {
 	client := &recordingJSONGetter{
 		t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{},
@@ -226,6 +287,13 @@ func TestGetInstanceStatusRejectsMalformedDaemonData(t *testing.T) {
 		"wrong frozen scope":     strings.Replace(instanceStatusPayload, `"frozen_at":null,`, `"frozen_at":null,"frozen_scope":1,`, 1),
 		"wrong state reason":     strings.Replace(instanceStatusPayload, `"state":"future-state"`, `"state":"future-state","state_reason":[]`, 1),
 		"wrong start timeout":    strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"start_timeout":"90s"`, 1),
+		"datastore of no keys":   strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"datastore":{"size":10}`, 1),
+		"datastore of no size":   strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"datastore":{"keys":1}`, 1),
+		"store of no type":       strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"store":{"url":"/srv"}`, 1),
+		"store of a number URL":  strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"store":{"type":"plakar","url":1}`, 1),
+		"registry of no server":  strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"registry":{"username":"u"}`, 1),
+		"store of no URL":        strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"store":{"type":"plakar"}`, 1),
+		"registry of a list":     strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"registry":["registry.example.com"]`, 1),
 		"holds of a list":        strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`, `"restart_delay":500000000,"holds":["/srv"]}`, 1),
 		"wrong depends on peers": strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","depends_on_peers":"yes",`, 1),
 		"wrong is shared":        strings.Replace(instanceStatusPayload, `"restart_delay":500000000}`, `"restart_delay":500000000,"is_shared":1}`, 1),

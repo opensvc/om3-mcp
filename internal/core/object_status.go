@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -25,6 +26,93 @@ type ObjectStatus struct {
 	UpInstancesCount int                    `json:"up_instances_count" jsonschema:"the aggregate number of up instances reported by OpenSVC"`
 	InstanceCount    int                    `json:"instance_count" jsonschema:"the number of instances included in the object status"`
 	InstanceNodes    []string               `json:"instance_nodes" jsonschema:"the sorted node names with an object instance"`
+	// Datastore, Registry and Store are what the configuration of an
+	// object holding keys says of it, from daemons of v3.0.0-rc74 on, as
+	// the node that last published the configuration read it.
+	Datastore *ObjectDatastore `json:"datastore,omitempty" jsonschema:"for an object holding keys, a cfg, sec, usr, registry or store, and with later daemons an array: its keys counted, their size and the namespaces it is shared with, never their names nor values; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
+	Registry  *ObjectRegistry  `json:"registry,omitempty" jsonschema:"for a registry: the server its pulls log in to, and as whom; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
+	Store     *ObjectStore     `json:"store,omitempty" jsonschema:"for a store: the tool keeping the backups, and where, credentials left out; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
+}
+
+// ObjectDatastore is what an object holding keys has in common with the
+// others: its keys counted and their size, never their names nor values.
+type ObjectDatastore struct {
+	Keys           int      `json:"keys" jsonschema:"the number of keys"`
+	Size           int64    `json:"size" jsonschema:"the size of the keys as stored, encoded or encrypted, in bytes"`
+	Share          []string `json:"share,omitzero" jsonschema:"the share keyword as the node evaluates it: the namespaces using the keys, the registry or the store beside the one of the object, * for every one, sorted, at most 100; absent when the keyword is not set, the object then serving its own namespace only"`
+	ShareTruncated bool     `json:"share_truncated,omitempty" jsonschema:"whether share was cut to its first 100 namespaces"`
+}
+
+// ObjectRegistry is the server the pulls through a registry log in to.
+type ObjectRegistry struct {
+	Server   string `json:"server" jsonschema:"the server the pulls through the registry log in to, as registry.example.com:5000; at most 1024 code points, a cut one ending with …"`
+	Username string `json:"username,omitempty" jsonschema:"the user they log in as, at most 1024 code points; absent when the configuration names none"`
+}
+
+// ObjectStore is the tool a store keeps the backups with, and where, its
+// URL given without the credentials it may hold.
+type ObjectStore struct {
+	Type             string `json:"type" jsonschema:"the tool keeping the backups, as plakar or tar; at most 1024 code points"`
+	URL              string `json:"url" jsonschema:"where the backups are kept: an absolute path as it is, or a URL given by its scheme, host and path, as sftp://sftp.example/srv/plakar, its user information, query and fragment left out; a URL that is neither, or that does not parse, given by its scheme alone, as s3://…, or as …; at most 1024 code points, a cut one ending with …"`
+	UserinfoRedacted bool   `json:"userinfo_redacted,omitempty" jsonschema:"whether the user information of the URL, a user and maybe a password or a token, was left out"`
+	QueryRedacted    bool   `json:"query_redacted,omitempty" jsonschema:"whether a query of the URL, which may hold keys, was left out"`
+	FragmentRedacted bool   `json:"fragment_redacted,omitempty" jsonschema:"whether a fragment of the URL was left out"`
+	URLUnreadable    bool   `json:"url_unreadable,omitempty" jsonschema:"whether the URL was neither an absolute path nor a URL the MCP reads, so given by its scheme alone, or as …: what followed may hold credentials"`
+}
+
+type daemonDatastore struct {
+	Keys  int      `json:"keys"`
+	Size  int64    `json:"size"`
+	Share []string `json:"share"`
+}
+
+type daemonRegistry struct {
+	Server   string `json:"server"`
+	Username string `json:"username"`
+}
+
+type daemonStore struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+const (
+	maxObjectStoreURLRunes  = 1024
+	maxObjectDatastoreShare = 100
+)
+
+// objectDatastore projects the datastore summary of an object, nil for none.
+func objectDatastore(raw *daemonDatastore) *ObjectDatastore {
+	if raw == nil {
+		return nil
+	}
+	share := slices.Sorted(slices.Values(raw.Share))
+	return &ObjectDatastore{Keys: raw.Keys, Size: raw.Size, Share: share[:min(len(share), maxObjectDatastoreShare)], ShareTruncated: len(share) > maxObjectDatastoreShare}
+}
+
+// objectRegistry projects the registry of an object, nil for none.
+func objectRegistry(raw *daemonRegistry) *ObjectRegistry {
+	if raw == nil {
+		return nil
+	}
+	return &ObjectRegistry{Server: boundedDaemonText(raw.Server, maxObjectStoreURLRunes), Username: boundedDaemonText(raw.Username, maxObjectStoreURLRunes)}
+}
+
+// objectStore projects the store of an object, its URL without the
+// credentials it may hold, nil for none.
+func objectStore(raw *daemonStore) *ObjectStore {
+	if raw == nil {
+		return nil
+	}
+	location := redactStoreURL(raw.URL)
+	return &ObjectStore{
+		Type:             boundedDaemonText(raw.Type, maxObjectStoreURLRunes),
+		URL:              boundedDaemonText(location.text, maxObjectStoreURLRunes),
+		UserinfoRedacted: location.userinfo,
+		QueryRedacted:    location.query,
+		FragmentRedacted: location.fragment,
+		URLUnreadable:    location.unreadable,
+	}
 }
 
 type daemonObjectList struct {
@@ -53,6 +141,9 @@ type daemonObjectData struct {
 	UpdatedAt        string                    `json:"updated_at"`
 	UpInstancesCount int                       `json:"up_instances_count"`
 	Instances        map[string]daemonInstance `json:"instances"`
+	Datastore        *daemonDatastore          `json:"datastore"`
+	Registry         *daemonRegistry           `json:"registry"`
+	Store            *daemonStore              `json:"store"`
 }
 
 func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatus, error) {
@@ -96,6 +187,9 @@ func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatu
 		UpInstancesCount: data.UpInstancesCount,
 		InstanceCount:    len(nodes),
 		InstanceNodes:    nodes,
+		Datastore:        objectDatastore(data.Datastore),
+		Registry:         objectRegistry(data.Registry),
+		Store:            objectStore(data.Store),
 	}
 	if data.Availability != nil {
 		result.Availability = *data.Availability

@@ -35,9 +35,10 @@ type ObjectConfig struct {
 	Items           []ObjectConfigKeyword  `json:"items" jsonschema:"the sorted raw non-evaluated configuration keyword records"`
 	Truncated       bool                   `json:"truncated" jsonschema:"whether additional keyword records were omitted by the configured item limit"`
 	ValuesTruncated int                    `json:"values_truncated" jsonschema:"the number of returned values shortened by per-value or aggregate output bounds"`
-	// DataKeysOmitted counts the data keys of a sec or usr left out: their
-	// values are secrets, encrypted, which the model has no use for.
-	DataKeysOmitted int    `json:"data_keys_omitted,omitempty" jsonschema:"for a sec or usr object, the number of data.* keywords left out: the keys of a secret are never returned; list_object_data_keys gives their names"`
+	// DataKeysOmitted counts the data keys of a sec, usr, registry, store or
+	// array left out: their values are secrets, encrypted, which the model
+	// has no use for.
+	DataKeysOmitted int    `json:"data_keys_omitted,omitempty" jsonschema:"for a sec, usr, registry, store or array object, the number of data.* keywords left out: the keys of a secret are never returned; list_object_data_keys gives the names of those of a sec or usr"`
 	DataKeysNote    string `json:"data_keys_note,omitempty" jsonschema:"why the data keys were left out, and where their names are"`
 	// SecretsOmitted counts the secret keywords left out, set but not
 	// returned: an empty list does not mean they are not set.
@@ -77,13 +78,15 @@ func omitSecretKeywords(items []daemonObjectConfigItem) ([]daemonObjectConfigIte
 	return kept, omitted
 }
 
-// secretDataKeysNote tells why the keys of a sec or usr are left out.
-const secretDataKeysNote = "the keys of a sec or usr object are secrets, never returned here; list_object_data_keys gives their names"
+// secretDataKeysNote tells why the keys of an object holding secrets are
+// left out.
+const secretDataKeysNote = "the keys of a sec, usr, registry, store or array object are secrets, never returned here; list_object_data_keys gives the names of those of a sec or usr"
 
 // secretDataKeys says whether the data keys of an object of kind are
-// secrets: those of a sec or a usr are, those of a cfg are plain text.
+// secrets: those of the kinds om3 encrypts as a sec are, a sec, usr,
+// registry, store or array, those of a cfg are plain text.
 func secretDataKeys(kind string) bool {
-	return kind == "sec" || kind == "usr"
+	return kind == "sec" || kind == "usr" || kind == "registry" || kind == "store" || kind == "array"
 }
 
 // isDataKeyword says whether a keyword is a data key, data.<name>.
@@ -96,6 +99,7 @@ type ObjectConfigKeyword struct {
 	Value          string `json:"value" jsonschema:"the bounded raw non-evaluated configuration value"`
 	Node           string `json:"node" jsonschema:"the node scope reported by OpenSVC, or an empty string for an unscoped value"`
 	ValueTruncated bool   `json:"value_truncated" jsonschema:"whether the raw value was shortened to keep the tool response bounded"`
+	ValueRedacted  bool   `json:"value_redacted,omitempty" jsonschema:"whether credentials were left out of the value: the url of a store, given as get_object_status gives it, without its user information, query and fragment"`
 }
 
 type daemonObjectConfig struct {
@@ -234,6 +238,14 @@ func (s *Service) configKeywordsOf(records []daemonObjectConfigItem, kind string
 	remainingValueRunes := maxObjectConfigTotalValueRunes
 	valuesTruncated := 0
 	for _, item := range records[:end] {
+		// The URL of a store may hold credentials: it is given without
+		// them, before it is bounded.
+		redacted := false
+		if isStoreURLKeyword(kind, item.Keyword) {
+			location := redactStoreURL(item.Value)
+			item.Value = location.text
+			redacted = location.userinfo || location.query || location.fragment || location.unreadable
+		}
 		value, valueTruncated, usedRunes := boundObjectConfigValue(item.Value, remainingValueRunes)
 		remainingValueRunes -= usedRunes
 		if valueTruncated {
@@ -244,6 +256,7 @@ func (s *Service) configKeywordsOf(records []daemonObjectConfigItem, kind string
 			Value:          value,
 			Node:           item.Node,
 			ValueTruncated: valueTruncated,
+			ValueRedacted:  redacted,
 		})
 	}
 

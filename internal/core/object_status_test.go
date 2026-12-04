@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"reflect"
 	"strings"
@@ -83,5 +84,107 @@ func TestGetObjectStatusRefusesASelector(t *testing.T) {
 		if client.calls != 0 {
 			t.Errorf("path %q: got %d daemon calls, want none", path, client.calls)
 		}
+	}
+}
+
+// An object holding keys tells its keys counted, their size and its share,
+// a registry its server, and a store its tool and its URL, without the
+// credentials the URL may hold; the other kinds and older daemons give none.
+func TestGetObjectStatusTellsWhatAnObjectHoldingKeysIs(t *testing.T) {
+	var many []string
+	for i := range 101 {
+		many = append(many, fmt.Sprintf(`"ns%03d"`, 100-i))
+	}
+	for _, test := range []struct {
+		name, path, data string
+		want             []string
+		absent           []string
+	}{
+		{name: "sec", path: "prod/sec/db",
+			data: `"datastore":{"keys":3,"size":1250,"share":["test","*","dev"]}`,
+			want: []string{`"datastore":{"keys":3,"size":1250,"share":["*","dev","test"]}`}, absent: []string{`"registry"`, `"store"`, `"share_truncated"`}},
+		{name: "share cut", path: "prod/cfg/app",
+			data: `"datastore":{"keys":1,"size":5,"share":[` + strings.Join(many, ",") + `]}`,
+			want: []string{`"share":["ns000","ns001",`, `"ns099"],"share_truncated":true}`}, absent: []string{`"ns100"`}},
+		{name: "registry", path: "system/registry/hub",
+			data: `"datastore":{"keys":1,"size":80},"registry":{"server":"registry.example.com:5000","username":"puller"}`,
+			want: []string{`"datastore":{"keys":1,"size":80}`, `"registry":{"server":"registry.example.com:5000","username":"puller"}`}, absent: []string{`"store"`, `"share"`}},
+		{name: "long registry", path: "system/registry/long",
+			data: `"registry":{"server":"` + strings.Repeat("s", 3000) + `","username":"` + strings.Repeat("u", 3000) + `"}`,
+			want: []string{`"server":"` + strings.Repeat("s", 1023) + `…"`, `"username":"` + strings.Repeat("u", 1023) + `…"`}},
+		{name: "store", path: "system/store/backup",
+			data:   `"datastore":{"keys":2,"size":200},"store":{"type":"plakar","url":"sftp://backup:hunter2@sftp.example/srv/plakar?key=s3cr3t#f7x9"}`,
+			want:   []string{`"store":{"type":"plakar","url":"sftp://sftp.example/srv/plakar","userinfo_redacted":true,"query_redacted":true,"fragment_redacted":true}`},
+			absent: []string{"hunter2", "s3cr3t", "f7x9", "backup@"}},
+		{name: "long store type", path: "system/store/long",
+			data: `"store":{"type":"` + strings.Repeat("t", 2000) + `","url":"/srv/plakar"}`,
+			want: []string{`"type":"` + strings.Repeat("t", 1023) + `…","url":"/srv/plakar"}`}},
+		{name: "svc or older daemon", path: "prod/svc/app", data: `"avail":"up"`,
+			absent: []string{`"datastore"`, `"registry"`, `"store"`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := &recordingJSONGetter{t: t, path: "/api/object", query: url.Values{"path": {test.path}},
+				payload: `{"kind":"ObjectList","items":[{"kind":"ObjectItem","meta":{"object":"` + test.path + `"},"data":{"priority":50,"scope":["node-a"],"updated_at":"2026-12-04T10:00:00Z","instances":{"node-a":{}},` + test.data + `}}]}`}
+			result, err := New(client).GetObjectStatus(context.Background(), test.path)
+			if err != nil {
+				t.Fatalf("get object status: %v", err)
+			}
+			encoded, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(string(encoded), want) {
+					t.Errorf("missing %s: %.600s", want, encoded)
+				}
+			}
+			for _, absent := range test.absent {
+				if strings.Contains(string(encoded), absent) {
+					t.Errorf("unexpected %s: %.600s", absent, encoded)
+				}
+			}
+		})
+	}
+}
+
+// The URL of a store is given as om3 accepts it: an absolute path as it is,
+// a <scheme>:// URL without its user information, query and fragment, and
+// anything else by its scheme alone, or not at all, bounded.
+func TestObjectStoreLeavesTheCredentialsOfItsURLOut(t *testing.T) {
+	for _, test := range []struct {
+		raw  string
+		want ObjectStore
+	}{
+		{raw: "", want: ObjectStore{}},
+		{raw: "/srv/plakar", want: ObjectStore{URL: "/srv/plakar"}},
+		{raw: "/srv/plakar#1", want: ObjectStore{URL: "/srv/plakar#1"}},
+		{raw: "/srv/a?b", want: ObjectStore{URL: "/srv/a?b"}},
+		{raw: "/srv/100%/back up", want: ObjectStore{URL: "/srv/100%/back up"}},
+		{raw: "fs:///srv/plakar", want: ObjectStore{URL: "fs:///srv/plakar"}},
+		{raw: "sftp://sftp.example/srv/plakar", want: ObjectStore{URL: "sftp://sftp.example/srv/plakar"}},
+		{raw: "sftp://backup@sftp.example/srv/plakar", want: ObjectStore{URL: "sftp://sftp.example/srv/plakar", UserinfoRedacted: true}},
+		{raw: "s3://AKIA:secret@s3.example/bucket", want: ObjectStore{URL: "s3://s3.example/bucket", UserinfoRedacted: true}},
+		{raw: "https://ghp_tokenAsUser@git.example/repo", want: ObjectStore{URL: "https://git.example/repo", UserinfoRedacted: true}},
+		{raw: "sftp://user%3Ahunter2@host/srv", want: ObjectStore{URL: "sftp://host/srv", UserinfoRedacted: true}},
+		{raw: "s3://s3.example/bucket?access_key=AKIA&secret_key=secret", want: ObjectStore{URL: "s3://s3.example/bucket", QueryRedacted: true}},
+		{raw: "s3://s3.example/bucket?", want: ObjectStore{URL: "s3://s3.example/bucket", QueryRedacted: true}},
+		{raw: "s3://s3.example/bucket#", want: ObjectStore{URL: "s3://s3.example/bucket", FragmentRedacted: true}},
+		{raw: "sftp://u:p@[bad/srv", want: ObjectStore{URL: "sftp://…", URLUnreadable: true}},
+		{raw: "backup:hunter2@sftp.example:/srv/plakar", want: ObjectStore{URL: "…", URLUnreadable: true}},
+		{raw: "s3:AKIA:secret@s3.example/bucket", want: ObjectStore{URL: "…", URLUnreadable: true}},
+		{raw: "my_user:hunter2@backup.example://srv", want: ObjectStore{URL: "…", URLUnreadable: true}},
+		{raw: "my_user:hunter2@host/x?u=http://y", want: ObjectStore{URL: "…", URLUnreadable: true}},
+		{raw: "%zz:hunter2@host://x", want: ObjectStore{URL: "…", URLUnreadable: true}},
+		{raw: "relative/dir", want: ObjectStore{URL: "…", URLUnreadable: true}},
+		{raw: "file:///" + strings.Repeat("d", 2000), want: ObjectStore{URL: "file:///" + strings.Repeat("d", 1015) + "…"}},
+		{raw: strings.Repeat("s", 2000) + "://u:p@[bad", want: ObjectStore{URL: strings.Repeat("s", 1023) + "…", URLUnreadable: true}},
+	} {
+		test.want.Type = "plakar"
+		if got := objectStore(&daemonStore{Type: "plakar", URL: test.raw}); *got != test.want {
+			t.Errorf("%.40s: got %+v, want %+v", test.raw, *got, test.want)
+		}
+	}
+	if objectStore(nil) != nil || objectRegistry(nil) != nil || objectDatastore(nil) != nil {
+		t.Error("an absent block is not absent")
 	}
 }

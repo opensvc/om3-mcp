@@ -93,7 +93,7 @@ func RegisterObjectTools(registrar *Registrar, service *core.Service) error {
 		&mcp.Tool{
 			Name:        "get_object_config",
 			Title:       "Get object configuration",
-			Description: "Read bounded raw, non-evaluated configuration keywords for one exact OpenSVC object. The cluster configuration is the object cluster, path cluster: cluster.secret is never returned. Values may contain sensitive operational data; request exact keywords when possible. The data keys of a sec or usr object, data.*, are never returned: data_keys_omitted counts them, and list_object_data_keys gives their names; those of a cfg are. The secrets cluster.secret, node.uuid and store.ssh_private_key are never returned either: secrets_omitted counts them, set but not returned. This tool never dereferences references, impersonates a node, or returns the raw configuration file.",
+			Description: "Read bounded raw, non-evaluated configuration keywords for one exact OpenSVC object. The cluster configuration is the object cluster, path cluster: cluster.secret is never returned. Values may contain sensitive operational data; request exact keywords when possible. The data keys of a sec, usr, registry, store or array object, data.*, are never returned: data_keys_omitted counts them, and list_object_data_keys gives the names of those of a sec or usr; those of a cfg are. The url of a store, and of a store#<name> section of the cluster or node configuration, is given without its user information, query and fragment, value_redacted saying so. The secrets cluster.secret, node.uuid and store.ssh_private_key are never returned either: secrets_omitted counts them, set but not returned. This tool never dereferences references, impersonates a node, or returns the raw configuration file.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetObjectConfigInput) (*mcp.CallToolResult, GetObjectConfigOutput, error) {
@@ -161,6 +161,7 @@ func RegisterObjectTools(registrar *Registrar, service *core.Service) error {
 			Name:  "get_object_status",
 			Title: "Get object status",
 			Description: "Inspect the last-known aggregate operational status and instance placement of one exact OpenSVC object. This read-only call does not refresh instance drivers; use updated_at to assess freshness before drilling into instance or resource details. " +
+				"An object holding keys, a cfg, sec, usr, registry or store, and with later daemons an array, gives its keys counted, their size and the namespaces it is shared with, never their names nor values; a registry the server its pulls log in to, and a store the tool keeping the backups and where, its URL without its user information, query and fragment, which may hold credentials. " +
 				"A path the user gives is read here directly: a path that does not exist, or that the caller may not see, is refused with that reason, so no listing is needed to check it first.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},

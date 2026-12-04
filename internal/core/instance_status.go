@@ -91,15 +91,18 @@ type InstanceConfigDetail struct {
 	// names; the affinities, the provision flags and uses also when none or
 	// false, the timeouts, given with their default when unset, only when
 	// set to 0.
-	HardAffinity        []string `json:"hard_affinity,omitzero" jsonschema:"bounded objects whose instance must be up on a node for the object to start there, sorted; absent when none, and from daemons before v3.0.0-rc51"`
-	HardAntiAffinity    []string `json:"hard_anti_affinity,omitzero" jsonschema:"bounded objects whose instance must not be up on a node for the object to start there, sorted; absent when none, and from daemons before v3.0.0-rc51"`
-	SoftAffinity        []string `json:"soft_affinity,omitzero" jsonschema:"bounded objects whose instance up on a node ranks the node higher, sorted; absent when none, and from daemons before v3.0.0-rc51"`
-	SoftAntiAffinity    []string `json:"soft_anti_affinity,omitzero" jsonschema:"bounded objects whose instance up on a node ranks the node lower, sorted; absent when none, and from daemons before v3.0.0-rc51"`
-	StartTimeout        *int64   `json:"start_timeout,omitempty" jsonschema:"how long a start may take, in nanoseconds: start_timeout of the configuration, else its timeout, one hour by default, given even when neither is set. A switch waits at most the start_timeout of the instance on the node running the service for its destination to be ready to start before it stops it. Absent from daemons before v3.0.0-rc51, and when set to 0, the wait of a switch then being one hour"`
-	WaitSyncsTimeout    *int64   `json:"wait_syncs_timeout,omitempty" jsonschema:"how long a stop or a switch waits for the syncs running on the instance to end, in nanoseconds, ten minutes by default, given even when unset; absent from daemons before v3.0.0-rc42, and when set to 0, the daemon then waiting ten minutes"`
-	ProvisionDisabled   *bool    `json:"provision_disabled,omitempty" jsonschema:"true when provision=false: the resources are the sysadmin's to make, and an orchestration provisioning them is refused upfront where the instance is not provisioned yet; absent when false, and from daemons before v3.0.0-rc63"`
-	UnprovisionDisabled *bool    `json:"unprovision_disabled,omitempty" jsonschema:"true when unprovision=false: the resources are the sysadmin's to free, an orchestration unprovisioning them refused upfront, and the objects it uses kept from a purge or a delete where its instance is provisioned; absent when false, and from daemons before v3.0.0-rc63"`
-	Uses                []string `json:"uses,omitzero" jsonschema:"bounded objects the object uses, as the node evaluates the configuration, sorted: the cfg, sec and usr datastores its resources read, a datastore named by a pattern, as ns1/sec/web-*, being the pattern, the vol objects of its volumes, and with later daemons registry, store, network, array and pool objects; absent when none, and from daemons before v3.0.0-rc63"`
+	HardAffinity        []string         `json:"hard_affinity,omitzero" jsonschema:"bounded objects whose instance must be up on a node for the object to start there, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	HardAntiAffinity    []string         `json:"hard_anti_affinity,omitzero" jsonschema:"bounded objects whose instance must not be up on a node for the object to start there, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	SoftAffinity        []string         `json:"soft_affinity,omitzero" jsonschema:"bounded objects whose instance up on a node ranks the node higher, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	SoftAntiAffinity    []string         `json:"soft_anti_affinity,omitzero" jsonschema:"bounded objects whose instance up on a node ranks the node lower, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	StartTimeout        *int64           `json:"start_timeout,omitempty" jsonschema:"how long a start may take, in nanoseconds: start_timeout of the configuration, else its timeout, one hour by default, given even when neither is set. A switch waits at most the start_timeout of the instance on the node running the service for its destination to be ready to start before it stops it. Absent from daemons before v3.0.0-rc51, and when set to 0, the wait of a switch then being one hour"`
+	WaitSyncsTimeout    *int64           `json:"wait_syncs_timeout,omitempty" jsonschema:"how long a stop or a switch waits for the syncs running on the instance to end, in nanoseconds, ten minutes by default, given even when unset; absent from daemons before v3.0.0-rc42, and when set to 0, the daemon then waiting ten minutes"`
+	ProvisionDisabled   *bool            `json:"provision_disabled,omitempty" jsonschema:"true when provision=false: the resources are the sysadmin's to make, and an orchestration provisioning them is refused upfront where the instance is not provisioned yet; absent when false, and from daemons before v3.0.0-rc63"`
+	UnprovisionDisabled *bool            `json:"unprovision_disabled,omitempty" jsonschema:"true when unprovision=false: the resources are the sysadmin's to free, an orchestration unprovisioning them refused upfront, and the objects it uses kept from a purge or a delete where its instance is provisioned; absent when false, and from daemons before v3.0.0-rc63"`
+	Datastore           *ObjectDatastore `json:"datastore,omitempty" jsonschema:"for an object holding keys, a cfg, sec, usr, registry or store, and with later daemons an array: its keys counted, their size and the namespaces it is shared with, never their names nor values; absent for the other kinds, and from a node running a daemon of before v3.0.0-rc74"`
+	Registry            *ObjectRegistry  `json:"registry,omitempty" jsonschema:"for a registry: the server its pulls log in to, and as whom; absent for the other kinds, and from a node running a daemon of before v3.0.0-rc74"`
+	Store               *ObjectStore     `json:"store,omitempty" jsonschema:"for a store: the tool keeping the backups, and where, credentials left out, as get_object_status gives it; absent for the other kinds, and from a node running a daemon of before v3.0.0-rc74"`
+	Uses                []string         `json:"uses,omitzero" jsonschema:"bounded objects the object uses, as the node evaluates the configuration, sorted: the cfg, sec and usr datastores its resources read, a datastore named by a pattern, as ns1/sec/web-*, being the pattern, the vol objects of its volumes, and with later daemons registry, store, network, array and pool objects; absent when none, and from daemons before v3.0.0-rc63"`
 }
 
 type InstanceResourceConfig struct {
@@ -282,6 +285,7 @@ func (s *Service) GetInstanceStatus(ctx context.Context, options GetInstanceStat
 	if data["config"] == nil {
 		return InstanceStatusSnapshot{}, fmt.Errorf("get instance status: missing published configuration")
 	}
+	redactInstanceStoreURL(data["config"])
 	projection := instanceStatusProjection{truncations: []InstanceTruncation{}}
 	shapes := instanceStatusShapes()
 	blocks := make(map[string]any, 3)
@@ -372,6 +376,7 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 	}
 	// The values a resource holds, by class code: a few classes, each of a
 	// few values, shortened rather than refused.
+	keyStoreText := &instanceStatusShape{kind: "text", limit: maxObjectStoreURLRunes}
 	holds := mapOf(listOf(&instanceStatusShape{kind: "text", limit: 1024}, 100, ""), 20)
 	resourceConfig := object(map[string]*instanceStatusShape{
 		"is_disabled": boolean, "is_monitored": boolean, "is_standby": boolean,
@@ -398,6 +403,14 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"start_timeout": integer, "wait_syncs_timeout": integer,
 		"provision_disabled": boolean, "unprovision_disabled": boolean,
 		"uses": listOf(identity, 200, ""),
+		"datastore": object(map[string]*instanceStatusShape{
+			"keys": integer, "size": integer, "share": listOf(identity, 100, ""),
+		}, "keys", "size"),
+		"registry": object(map[string]*instanceStatusShape{"server": keyStoreText, "username": keyStoreText}, "server"),
+		"store": object(map[string]*instanceStatusShape{
+			"type": keyStoreText, "url": keyStoreText,
+			"userinfo_redacted": boolean, "query_redacted": boolean, "fragment_redacted": boolean, "url_unreadable": boolean,
+		}, "type", "url"),
 	}, "csum", "priority", "scope")
 	monitor := object(map[string]*instanceStatusShape{
 		"global_expect": identity, "global_expect_updated_at": date,
@@ -718,4 +731,25 @@ func instanceCompare(left, right any, fields []string) int {
 	lb, _ := json.Marshal(l)
 	rb, _ := json.Marshal(r)
 	return bytes.Compare(lb, rb)
+}
+
+// redactInstanceStoreURL replaces, in the raw configuration of an instance,
+// the URL of a store by the one the MCP gives, without the credentials it
+// may hold, and says what it left out. It runs before the projection bounds
+// the URL, so that a cut never keeps a part of the credentials. A URL of
+// another type is left for the projection to refuse.
+func redactInstanceStoreURL(config any) {
+	block, _ := config.(map[string]any)
+	store, _ := block["store"].(map[string]any)
+	raw, ok := store["url"].(string)
+	if !ok {
+		return
+	}
+	location := redactStoreURL(raw)
+	store["url"] = location.text
+	for name, set := range map[string]bool{"userinfo_redacted": location.userinfo, "query_redacted": location.query, "fragment_redacted": location.fragment, "url_unreadable": location.unreadable} {
+		if set {
+			store[name] = true
+		}
+	}
 }

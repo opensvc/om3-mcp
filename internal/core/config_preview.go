@@ -20,6 +20,7 @@ var (
 	appliedAfterNote     = previewNote{"applied_after_file", "applied after the configuration file"}
 	sectionDeletedNote   = previewNote{"section_deleted_first", "its section is deleted first"}
 	currentTooLongNote   = previewNote{"current_too_long", "current value too long to compute the result"}
+	currentRedactedNote  = previewNote{"current_redacted", "current value given without its credentials: the result is not computed"}
 	afterUncomputedNote  = previewNote{"after_uncomputed", "after an operation the MCP does not compute"}
 	notInListNote        = previewNote{"not_in_list", "the value is not in the list: nothing changes"}
 	alreadyInListNote    = previewNote{"already_in_list", "the value is already in the list: nothing changes"}
@@ -299,6 +300,8 @@ func (u configUpdate) preview(secretData bool, read configRead) (Preview, error)
 		switch {
 		case !ok:
 			return value{known: true, note: notSetNote}
+		case item.ValueRedacted:
+			return value{text: item.Value, note: currentRedactedNote}
 		case item.ValueTruncated:
 			return value{text: item.Value, note: currentTooLongNote}
 		case item.Value == "":
