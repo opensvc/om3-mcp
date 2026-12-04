@@ -225,6 +225,9 @@ func TestGetInstanceStatusRejectsMalformedDaemonData(t *testing.T) {
 		"wrong config error":    strings.Replace(instanceStatusPayload, `"type":"app.forking",`, `"type":"app.forking","config_error":{},`, 1),
 		"wrong frozen scope":    strings.Replace(instanceStatusPayload, `"frozen_at":null,`, `"frozen_at":null,"frozen_scope":1,`, 1),
 		"wrong state reason":    strings.Replace(instanceStatusPayload, `"state":"future-state"`, `"state":"future-state","state_reason":[]`, 1),
+		"wrong start timeout":   strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"start_timeout":"90s"`, 1),
+		"wrong affinity":        strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"hard_affinity":"prod/svc/db"`, 1),
+		"wrong provision flag":  strings.Replace(instanceStatusPayload, `"priority":50`, `"priority":50,"provision_disabled":"true"`, 1),
 	}
 	for name, payload := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -471,6 +474,90 @@ func TestGetInstanceStatusRejectsJSONComplexityAndOutputBudget(t *testing.T) {
 			_, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
 			if err == nil || !strings.Contains(err.Error(), wantError) {
 				t.Errorf("got error %v, want %q", err, wantError)
+			}
+		})
+	}
+}
+
+// The configuration tells the placement of the object and its timeouts:
+// the affinities and the objects it uses sorted, the timeouts in
+// nanoseconds, provision=false and unprovision=false; a field the daemon
+// leaves out, as a daemon of before it, or a flag false, is absent.
+func TestGetInstanceStatusGivesThePlacementAndTheTimeouts(t *testing.T) {
+	payload := strings.Replace(instanceStatusPayload, `"unknown_private_field":"must-not-survive"`,
+		`"hard_affinity":["prod/svc/db","prod/svc/cache"],"hard_anti_affinity":["prod/svc/report","prod/svc/batch"],`+
+			`"soft_affinity":["prod/svc/web"],"soft_anti_affinity":["prod/svc/report","prod/svc/batch"],`+
+			`"start_timeout":90000000000,"wait_syncs_timeout":3600000000000,`+
+			`"provision_disabled":true,"uses":["prod/vol/data","prod/sec/web-*","prod/cfg/app"]`, 1)
+	client := &recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: payload}
+	result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	config := result.Config
+	if !reflect.DeepEqual(config.HardAffinity, []string{"prod/svc/cache", "prod/svc/db"}) || !reflect.DeepEqual(config.HardAntiAffinity, []string{"prod/svc/batch", "prod/svc/report"}) ||
+		!reflect.DeepEqual(config.SoftAffinity, []string{"prod/svc/web"}) || !reflect.DeepEqual(config.SoftAntiAffinity, []string{"prod/svc/batch", "prod/svc/report"}) {
+		t.Errorf("affinities = %v %v %v %v", config.HardAffinity, config.HardAntiAffinity, config.SoftAffinity, config.SoftAntiAffinity)
+	}
+	if config.StartTimeout == nil || *config.StartTimeout != 90000000000 || config.WaitSyncsTimeout == nil || *config.WaitSyncsTimeout != 3600000000000 {
+		t.Errorf("timeouts = %v %v", config.StartTimeout, config.WaitSyncsTimeout)
+	}
+	// provision=false alone: unprovision stays absent, the two not mixed.
+	if config.ProvisionDisabled == nil || !*config.ProvisionDisabled || config.UnprovisionDisabled != nil {
+		t.Errorf("provision flags = %v %v, want provision_disabled alone", config.ProvisionDisabled, config.UnprovisionDisabled)
+	}
+	unprovision := strings.Replace(instanceStatusPayload, `"unknown_private_field":"must-not-survive"`, `"unprovision_disabled":true`, 1)
+	other, err := New(&recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: unprovision}).
+		GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	if other.Config.UnprovisionDisabled == nil || !*other.Config.UnprovisionDisabled || other.Config.ProvisionDisabled != nil {
+		t.Errorf("provision flags = %v %v, want unprovision_disabled alone", other.Config.ProvisionDisabled, other.Config.UnprovisionDisabled)
+	}
+	if !reflect.DeepEqual(config.Uses, []string{"prod/cfg/app", "prod/sec/web-*", "prod/vol/data"}) {
+		t.Errorf("uses = %v", config.Uses)
+	}
+
+	// Left out by the daemon, they are absent from the tool too.
+	result, err = New(&recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: instanceStatusPayload}).
+		GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+	if err != nil {
+		t.Fatalf("get instance status: %v", err)
+	}
+	encoded, err := json.Marshal(result.Config)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, field := range []string{"affinity", "start_timeout", "wait_syncs_timeout", "provision_disabled", `"uses"`} {
+		if strings.Contains(string(encoded), field) {
+			t.Errorf("config = %s, holds %s the daemon left out", encoded, field)
+		}
+	}
+}
+
+// Affinities and uses are bounded as the other relations of the object,
+// sorted before they are bounded.
+func TestGetInstanceStatusBoundsTheAffinities(t *testing.T) {
+	paths := make([]string, 201)
+	for n := range paths {
+		paths[n] = fmt.Sprintf(`"prod/svc/s%03d"`, 200-n)
+	}
+	for _, field := range []string{"hard_affinity", "hard_anti_affinity", "soft_affinity", "soft_anti_affinity", "uses"} {
+		t.Run(field, func(t *testing.T) {
+			payload := strings.Replace(instanceStatusPayload, `"unknown_private_field":"must-not-survive"`, `"`+field+`":[`+strings.Join(paths, ",")+`]`, 1)
+			client := &recordingJSONGetter{t: t, path: "/api/node/name/node-a/instance/path/prod/svc/app", query: url.Values{}, payload: payload}
+			result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "node-a"})
+			if err != nil {
+				t.Fatalf("get instance status: %v", err)
+			}
+			values := map[string][]string{
+				"hard_affinity": result.Config.HardAffinity, "hard_anti_affinity": result.Config.HardAntiAffinity,
+				"soft_affinity": result.Config.SoftAffinity, "soft_anti_affinity": result.Config.SoftAntiAffinity, "uses": result.Config.Uses,
+			}[field]
+			want := []InstanceTruncation{{Path: "/config/" + field, Kind: "collection", OriginalCount: 201, ReturnedCount: 200}}
+			if len(values) != 200 || values[0] != "prod/svc/s000" || values[199] != "prod/svc/s199" || !reflect.DeepEqual(result.Truncations, want) {
+				t.Errorf("%d values, first %q, truncations %+v", len(values), values[0], result.Truncations)
 			}
 		})
 	}

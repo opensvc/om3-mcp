@@ -87,6 +87,19 @@ type InstanceConfigDetail struct {
 	Pool             *string                           `json:"pool,omitempty" jsonschema:"configured volume pool when supplied"`
 	Size             *int64                            `json:"size,omitempty" jsonschema:"configured volume size in bytes when supplied"`
 	Charges          map[string]int64                  `json:"charges,omitzero" jsonschema:"volume charges keyed by pool name"`
+	// The fields below are left out by a daemon of before the version each
+	// names; the affinities, the provision flags and uses also when none or
+	// false, the timeouts, given with their default when unset, only when
+	// set to 0.
+	HardAffinity        []string `json:"hard_affinity,omitzero" jsonschema:"bounded objects whose instance must be up on a node for the object to start there, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	HardAntiAffinity    []string `json:"hard_anti_affinity,omitzero" jsonschema:"bounded objects whose instance must not be up on a node for the object to start there, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	SoftAffinity        []string `json:"soft_affinity,omitzero" jsonschema:"bounded objects whose instance up on a node ranks the node higher, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	SoftAntiAffinity    []string `json:"soft_anti_affinity,omitzero" jsonschema:"bounded objects whose instance up on a node ranks the node lower, sorted; absent when none, and from daemons before v3.0.0-rc51"`
+	StartTimeout        *int64   `json:"start_timeout,omitempty" jsonschema:"how long a start may take, in nanoseconds: start_timeout of the configuration, else its timeout, one hour by default, given even when neither is set. A switch waits at most the start_timeout of the instance on the node running the service for its destination to be ready to start before it stops it. Absent from daemons before v3.0.0-rc51, and when set to 0, the wait of a switch then being one hour"`
+	WaitSyncsTimeout    *int64   `json:"wait_syncs_timeout,omitempty" jsonschema:"how long a stop or a switch waits for the syncs running on the instance to end, in nanoseconds, ten minutes by default, given even when unset; absent from daemons before v3.0.0-rc42, and when set to 0, the daemon then waiting ten minutes"`
+	ProvisionDisabled   *bool    `json:"provision_disabled,omitempty" jsonschema:"true when provision=false: the resources are the sysadmin's to make, and an orchestration provisioning them is refused upfront where the instance is not provisioned yet; absent when false, and from daemons before v3.0.0-rc63"`
+	UnprovisionDisabled *bool    `json:"unprovision_disabled,omitempty" jsonschema:"true when unprovision=false: the resources are the sysadmin's to free, an orchestration unprovisioning them refused upfront, and the objects it uses kept from a purge or a delete where its instance is provisioned; absent when false, and from daemons before v3.0.0-rc63"`
+	Uses                []string `json:"uses,omitzero" jsonschema:"bounded objects the object uses, as the node evaluates the configuration, sorted: the cfg, sec and usr datastores its resources read, a datastore named by a pattern, as ns1/sec/web-*, being the pattern, the vol objects of its volumes, and with later daemons registry, store, network, array and pool objects; absent when none, and from daemons before v3.0.0-rc63"`
 }
 
 type InstanceResourceConfig struct {
@@ -370,6 +383,11 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"topology": identity, "flex": object(map[string]*instanceStatusShape{"min": integer, "max": integer, "target": integer}),
 		"is_disabled": boolean, "claims": mapOf(integer, 100), "pool": identity,
 		"size": integer, "charges": mapOf(integer, 100),
+		"hard_affinity": listOf(identity, 200, ""), "hard_anti_affinity": listOf(identity, 200, ""),
+		"soft_affinity": listOf(identity, 200, ""), "soft_anti_affinity": listOf(identity, 200, ""),
+		"start_timeout": integer, "wait_syncs_timeout": integer,
+		"provision_disabled": boolean, "unprovision_disabled": boolean,
+		"uses": listOf(identity, 200, ""),
 	}, "csum", "priority", "scope")
 	monitor := object(map[string]*instanceStatusShape{
 		"global_expect": identity, "global_expect_updated_at": date,
