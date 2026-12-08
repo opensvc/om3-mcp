@@ -62,8 +62,10 @@ jobs:
           esac
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
-      # A failure on the latest release leaves the run green: the summary of
-      # the run says it.
+      # A difference with the latest release leaves the job green: a warning
+      # and the summary of the run say it. The API the MCP follows may be
+      # ahead of the release, the MCP reading both, as when om3 renames a
+      # field: a red job on every commit would tell nothing more.
       - name: Check the API of om3
         env:
           REF: ${{ steps.ref.outputs.ref }}
@@ -73,11 +75,13 @@ jobs:
           contract/check.sh "$REF" > check.out 2>&1 || status=$?
           cat check.out
           if [ "$status" -ne 0 ] && [ "$TARGET" = latest ]; then
+            echo "::warning title=Contract with om3 $REF::the latest release of om3 differs from the API this MCP follows on operations it uses; see the summary of the run"
             {
-              echo "### The latest release of om3, $REF, breaks operations this MCP uses"
+              echo "### The latest release of om3, $REF, differs from the API this MCP follows on operations it uses"
               echo '```'
               cat check.out
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           exit "$status"

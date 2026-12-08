@@ -25,7 +25,8 @@ day.
 
 - **`check.sh` runs in the Contract workflow**, on every pull request, on
   `main` and daily, against the `main` branch of om3, which fails the run,
-  and against its latest release, which reports only. It fails on what
+  and against its latest release, which reports only: a warning and the
+  summary of the run, the job green. It fails on what
   `oasdiff breaking` calls an error for a client of those operations: an
   operation gone, a parameter now required, a response of another shape.
 
