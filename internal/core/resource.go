@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/url"
@@ -104,6 +105,56 @@ type ResourceLogEntry struct {
 	Message string `json:"message" jsonschema:"the resource status message"`
 }
 
+type daemonResourceConfig struct {
+	IsDisabled  bool                `json:"is_disabled"`
+	IsMonitored bool                `json:"is_monitored"`
+	IsStandby   bool                `json:"is_standby"`
+	IsShared    bool                `json:"is_shared"`
+	Holds       map[string][]string `json:"holds"`
+	Uses        []string            `json:"uses"`
+}
+
+func (c *daemonResourceConfig) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "holds")
+	if err != nil {
+		return err
+	}
+	type plain daemonResourceConfig
+	return json.Unmarshal(data, (*plain)(c))
+}
+
+type daemonResourceStatus struct {
+	Type        string         `json:"type"`
+	Label       string         `json:"label"`
+	Status      string         `json:"status"`
+	Disable     bool           `json:"disable"`
+	Monitor     bool           `json:"monitor"`
+	Optional    bool           `json:"optional"`
+	Standby     bool           `json:"standby"`
+	Encap       bool           `json:"encap"`
+	Subset      string         `json:"subset"`
+	Tags        []string       `json:"tags"`
+	Info        IPResourceInfo `json:"info"`
+	Provisioned struct {
+		State string `json:"state"`
+		Mtime string `json:"mtime"`
+	} `json:"provisioned"`
+	Log            []ResourceLogEntry    `json:"log"`
+	StartBlocker   *ResourceStartBlocker `json:"start_blocker"`
+	ConfigError    string                `json:"config_error"`
+	Holds          map[string][]string   `json:"holds"`
+	DependsOnPeers bool                  `json:"depends_on_peers"`
+}
+
+func (s *daemonResourceStatus) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "holds")
+	if err != nil {
+		return err
+	}
+	type plain daemonResourceStatus
+	return json.Unmarshal(data, (*plain)(s))
+}
+
 type daemonResourceList struct {
 	Items []struct {
 		Meta struct {
@@ -113,42 +164,14 @@ type daemonResourceList struct {
 			EncapNode string `json:"encap_node"`
 		} `json:"meta"`
 		Data struct {
-			Config *struct {
-				IsDisabled  bool                `json:"is_disabled"`
-				IsMonitored bool                `json:"is_monitored"`
-				IsStandby   bool                `json:"is_standby"`
-				IsShared    bool                `json:"is_shared"`
-				Holds       map[string][]string `json:"holds"`
-				Uses        []string            `json:"uses"`
-			} `json:"config"`
+			Config  *daemonResourceConfig `json:"config"`
 			Monitor *struct {
 				Restart *struct {
 					Remaining int    `json:"remaining"`
 					LastAt    string `json:"last_at"`
 				} `json:"restart"`
 			} `json:"monitor"`
-			Status *struct {
-				Type        string         `json:"type"`
-				Label       string         `json:"label"`
-				Status      string         `json:"status"`
-				Disable     bool           `json:"disable"`
-				Monitor     bool           `json:"monitor"`
-				Optional    bool           `json:"optional"`
-				Standby     bool           `json:"standby"`
-				Encap       bool           `json:"encap"`
-				Subset      string         `json:"subset"`
-				Tags        []string       `json:"tags"`
-				Info        IPResourceInfo `json:"info"`
-				Provisioned struct {
-					State string `json:"state"`
-					Mtime string `json:"mtime"`
-				} `json:"provisioned"`
-				Log            []ResourceLogEntry    `json:"log"`
-				StartBlocker   *ResourceStartBlocker `json:"start_blocker"`
-				ConfigError    string                `json:"config_error"`
-				Holds          map[string][]string   `json:"holds"`
-				DependsOnPeers bool                  `json:"depends_on_peers"`
-			} `json:"status"`
+			Status *daemonResourceStatus `json:"status"`
 		} `json:"data"`
 	} `json:"items"`
 }

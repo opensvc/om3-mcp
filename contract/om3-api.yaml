@@ -2,7 +2,7 @@ openapi: 3.0.0
 
 info:
   title: opensvc agent api
-  version: 4.7.1
+  version: 5.0.0
   description: |
     A date-time value carries the offset of the time zone of the node that
     produced it: the dates of a response gathering the data of several nodes,
@@ -27,6 +27,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ArrayList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+
+  /api/switch:
+    get:
+      operationId: GetSwitch
+      description: |
+        List the SAN switches of the node: the switch#<name> sections of
+        the node and cluster configuration, a switch object of the system
+        namespace replacing the section of its name, then the other switch
+        objects.
+      tags:
+        - switch
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SwitchList'
         401:
           $ref: '#/components/responses/401'
         403:
@@ -3291,6 +3318,11 @@ paths:
         GetDaemonExec says so for a single id, where an empty list here
         cannot.
 
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's.
+
         A running exec also carries the pid and the resource id of the
         process running it, so this answers both what is running now and what
         has run, in one shape.
@@ -3396,6 +3428,12 @@ paths:
 
         An exec the daemon ran and has since dropped is answered 410, which a
         poller must not read as the exec never having existed.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's. An exec the caller may
+        not read is answered 410 too, as one not known.
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
         - $ref: '#/components/parameters/inPathExecID'
@@ -3428,6 +3466,11 @@ paths:
       operationId: GetDaemonOrchestrations
       description: |
         List the orchestrations the monitor accepted, and is running.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's.
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
         - $ref: '#/components/parameters/inQueryExecState'
@@ -3462,6 +3505,12 @@ paths:
         410. The sessions it ran under it are listed by GetSessions filtered
         on its id, which is unambiguous only because this says whether the
         orchestration itself is still known.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's. An orchestration the
+        caller may not read is answered 410 too, as one not known.
 
         Every node of the object answers, whether or not it accepted the
         orchestration: the instance monitors carrying its id reach every node,
@@ -3716,6 +3765,11 @@ paths:
         For internal use only.
 
         Used by the CRM to send to a node a drbd configuration file fragment to install.
+
+        A configuration replacing one of the node is to name its members
+        still, as one a member joining sends, else it is refused, 409. A
+        resource up on the node is adjusted to it, the former configuration
+        put back when the adjust fails.
       tags:
         - node
       security:
@@ -3740,6 +3794,8 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        409:
+          $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
       x-internal: true
@@ -5599,6 +5655,8 @@ paths:
         - $ref: '#/components/parameters/LogGrep'
         - $ref: '#/components/parameters/LogFollow'
         - $ref: '#/components/parameters/LogLines'
+        - $ref: '#/components/parameters/LogSince'
+        - $ref: '#/components/parameters/LogUntil'
       responses:
         200:
           description: OK
@@ -6219,6 +6277,8 @@ paths:
         - $ref: '#/components/parameters/LogGrep'
         - $ref: '#/components/parameters/LogFollow'
         - $ref: '#/components/parameters/LogLines'
+        - $ref: '#/components/parameters/LogSince'
+        - $ref: '#/components/parameters/LogUntil'
         - $ref: '#/components/parameters/Paths'
       responses:
         200:
@@ -6227,6 +6287,8 @@ paths:
             text/event-stream:
               schema:
                 $ref: '#/components/schemas/LogList'
+        400:
+          $ref: '#/components/responses/400'
         401:
           $ref: '#/components/responses/401'
         403:
@@ -8200,9 +8262,10 @@ paths:
         denied, its key the keyword, or the section ended by a dot, and its
         comment the reason. A resource up that the draft would leak, a claim
         the namespace would overrun, a value another object's resources
-        hold, are error alerts too, of the kinds "resource up", "claim
-        overrun" and "held by another object". The holds are judged only of a
-        draft the keyword policy allows, as a write judges them.
+        hold, alt_names of system/sec/cert not naming the cluster nodes, are
+        error alerts too, of the kinds "resource up", "claim overrun", "held
+        by another object" and "certificate names". The holds are judged only
+        of a draft the keyword policy allows, as a write judges them.
 
         The caller is one allowed to write the configuration of the object:
         an administrator of its namespace, who may validate a create there.
@@ -8985,6 +9048,11 @@ components:
           type: string
         type:
           type: string
+        path:
+          type: string
+          description: |
+            the array object, system/array/<name>, empty for an array#<name>
+            section of the cluster configuration
 
     ArrayItems:
       type: array
@@ -9003,6 +9071,41 @@ components:
             - Array
         items:
           $ref: '#/components/schemas/ArrayItems'
+
+    SwitchItem:
+      type: object
+      required:
+        - name
+        - type
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        path:
+          type: string
+          description: |
+            the switch object, system/switch/<name>, empty for a
+            switch#<name> section of the node or cluster configuration
+          x-go-type-skip-optional-pointer: true
+
+    SwitchItems:
+      type: array
+      items:
+        $ref: '#/components/schemas/SwitchItem'
+
+    SwitchList:
+      type: object
+      required:
+        - items
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - SwitchList
+        items:
+          $ref: '#/components/schemas/SwitchItems'
 
     AuthAccessToken:
       type: object
@@ -9935,6 +10038,32 @@ components:
               items:
                 type: string
               description: list of nameservers
+            refreshed_at:
+              type: string
+              format: date-time
+              description: |
+                when the zones of the node first held every instance of the
+                node since the daemon started, zero until then
+            completed_at:
+              type: string
+              format: date-time
+              description: |
+                when the zones of the node were first complete since the
+                daemon started, every peer refreshed or given
+                node.rejoin_grace_period: the daemon serves them to the
+                nameserver of the node from then on, zero until then
+            primary:
+              type: string
+              description: |
+                the address the daemon serves the zones on, empty while it
+                does not serve them
+            primary_error:
+              type: string
+              description: |
+                why the daemon does not serve the zones, as its port held by
+                another program, or, serving them, that its port is not
+                privileged, so any user of the node may bind it while the
+                daemon is down
           required:
             - nameservers
 
@@ -9989,6 +10118,18 @@ components:
             - ping
             - full
             - patch
+        data_compat:
+          type: integer
+          format: uint64
+          description: |
+            The data format level the node says in its messages, 0 when not
+            known yet.
+        is_ignored:
+          type: boolean
+          description: |
+            The body of the messages of the node is ignored, for being of
+            another data format level than this node's: the data of the
+            node is the last applied.
 
     DaemonHeartbeatName:
       type: string
@@ -10034,13 +10175,14 @@ components:
     DaemonHeartbeatStreamPeers:
       type: object
       required:
-        - peers
+        - peer
       properties:
-        peers:
+        peer:
           type: object
           description: map of peer names to daemon heartbeat stream peer status
           additionalProperties:
             $ref: '#/components/schemas/DaemonHeartbeatStreamPeerStatus'
+          x-go-name: Peers
 
     DaemonHeartbeatStreamType:
       type: object
@@ -10729,7 +10871,7 @@ components:
       properties:
         app:
           type: string
-        charges:
+        charge:
           description: |
             the bytes the vol takes of each pool other than its own, by
             pool name
@@ -10741,7 +10883,7 @@ components:
           type: array
           items:
             type: string
-        claims:
+        claim:
           description: |
             what the object claims of each compute type of its namespace,
             cluster-wide: thousandths of a cpu for cpu, bytes for memory, and
@@ -10804,11 +10946,14 @@ components:
           type: boolean
         registry:
           $ref: '#/components/schemas/RegistryConfig'
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceConfig'
         schedules:
+          description: |
+            the jobs the scheduler runs for the instance: the ones of an
+            actor, and the push of an array object to the collector
           type: array
           items:
             $ref: '#/components/schemas/ScheduleConfig'
@@ -10837,8 +10982,11 @@ components:
           $ref: '#/components/schemas/StoreConfig'
         stonith:
           type: boolean
-        subsets:
-          $ref: '#/components/schemas/SubsetsConfig'
+        subset:
+          type: object
+          description: the config of the subsets of resources, by subset section
+          additionalProperties:
+            $ref: '#/components/schemas/SubsetConfig'
         topology:
           $ref: '#/components/schemas/Topology'
         unprovision_disabled:
@@ -11004,7 +11152,7 @@ components:
         - state_updated_at
         - monitor_action_executed_at
         - is_preserved
-        - resources
+        - resource
         - updated_at
         - parents
         - children
@@ -11051,17 +11199,23 @@ components:
           format: date-time
         is_preserved:
           type: boolean
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceMonitor'
         updated_at:
           type: string
           format: date-time
-        parents:
+        parent:
           type: object
-        children:
+          description: the avail status of each parent object, by path
+          additionalProperties:
+            $ref: '#/components/schemas/Status'
+        child:
           type: object
+          description: the avail status of each child object, by path
+          additionalProperties:
+            $ref: '#/components/schemas/Status'
 
     InstanceStatus:
       x-go-type: instance.Status
@@ -11078,7 +11232,7 @@ components:
         - overall
         - is_preserved
         - provisioned
-        - resources
+        - resource
         - running
         - scale
         - updated_at
@@ -11118,7 +11272,7 @@ components:
           default: false
         provisioned:
           $ref: '#/components/schemas/Provisioned'
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceStatus'
@@ -11565,6 +11719,12 @@ components:
       properties:
         name:
           type: string
+        path:
+          type: string
+          description: |
+            the network object, system/network/<name>, empty for a
+            network#<name> section of the cluster configuration
+          x-go-type-skip-optional-pointer: true
         type:
           type: string
         network:
@@ -11610,7 +11770,7 @@ components:
       required:
         - namespace
         - path
-        - claims
+        - claim
       properties:
         namespace:
           description: the namespace the object claims of
@@ -11621,7 +11781,7 @@ components:
             being counted on its own once the configuration of the object
             says the same thing
           type: string
-        claims:
+        claim:
           description: |
             what the object is to claim of each compute type, not the
             increase: thousandths of a cpu for cpu, bytes for memory, and -1
@@ -11630,6 +11790,7 @@ components:
           additionalProperties:
             type: integer
             format: int64
+          x-go-name: Claims
 
     ComputeClaim:
       type: object
@@ -11704,7 +11865,7 @@ components:
         all the nodes together.
       required:
         - path
-        - resources
+        - resource
       properties:
         path:
           type: string
@@ -11738,7 +11899,7 @@ components:
             one of the object object_id and version tell.
           items:
             $ref: '#/components/schemas/NetworkAddressHolder'
-        resources:
+        resource:
           type: object
           description: |
             The addresses by resource id. A resource publishing none has
@@ -11747,6 +11908,7 @@ components:
             type: array
             items:
               type: string
+          x-go-name: Resources
 
     NetworkAddressHolder:
       type: object
@@ -11999,12 +12161,47 @@ components:
     Node:
       type: object
       properties:
+        agent:
+          $ref: '#/components/schemas/NodeAgent'
         config:
           $ref: '#/components/schemas/NodeConfig'
         monitor:
           $ref: '#/components/schemas/NodeMonitor'
         status:
           $ref: '#/components/schemas/NodeStatus'
+
+    NodeAgent:
+      type: object
+      description: What the agent of the node is.
+      required:
+        - version
+        - api
+        - config_compat
+        - data_compat
+      properties:
+        version:
+          type: string
+          description: The version of the agent.
+        api:
+          type: string
+          description: |
+            The version of the api the agent serves, the info.version of its
+            spec.
+          x-go-name: API
+        config_compat:
+          type: integer
+          format: uint64
+          description: |
+            The level of the configurations the agent reads: om cluster config
+            migrate waits for every node to say the level of a kind before it
+            writes objects of it.
+        data_compat:
+          type: integer
+          format: uint64
+          description: |
+            The level of the format of the data the agent exchanges with its
+            peers: the nodes of different levels do not apply each other's
+            data.
 
     NodeActionAccepted:
       type: object
@@ -12251,27 +12448,17 @@ components:
     NodeStatus:
       type: object
       required:
-        - agent
-        - api
-        - arbitrators
-        - compat
+        - arbitrator
         - frozen_at
         - gen
         - is_leader
         - is_overloaded
       properties:
-        agent:
-          type: string
-        api:
-          type: string
-          x-go-name: API
-        arbitrators:
+        arbitrator:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ArbitratorStatus'
-        compat:
-          type: integer
-          format: uint64
+          x-go-name: Arbitrators
         frozen_at:
           type: string
           format: date-time
@@ -12380,13 +12567,14 @@ components:
     ObjectCore:
       type: object
       required:
-        - instances
+        - instance
         - priority
         - scope
         - updated_at
       properties:
-        instances:
+        instance:
           $ref: '#/components/schemas/InstanceMap'
+          x-go-name: Instances
         priority:
           $ref: '#/components/schemas/Priority'
         scope:
@@ -12788,6 +12976,13 @@ components:
       properties:
         name:
           type: string
+        path:
+          type: string
+          description: |
+            the pool object, system/pool/<name> for a pool named by its name,
+            empty for a pool#<name> section of the cluster configuration and
+            the pools every node has
+          x-go-type-skip-optional-pointer: true
         node:
           type: string
         type:
@@ -12959,7 +13154,7 @@ components:
           description: the size the volume was served with by its pool
           type: integer
           format: int64
-        charges:
+        charge:
           description: |
             what the volume takes of pools other than the one that served it,
             by pool name, which a volume made of storage carved elsewhere does
@@ -12968,6 +13163,7 @@ components:
           additionalProperties:
             type: integer
             format: int64
+          x-go-name: Charges
 
     # ========================================================================
     # pool claim schemas
@@ -13120,6 +13316,13 @@ components:
       properties:
         force:
           type: boolean
+          description: |
+            Restart the standby resources too, which a restart leaves
+            running: the instances are shut down rather than stopped, then
+            started. An instance found stdby up, as the one of a failover
+            object on a node not running it, gets its standby resources
+            started only, a start there bringing the object up on a second
+            node.
 
     PostObjectActionSwitch:
       type: object
@@ -13268,7 +13471,10 @@ components:
           description: The state the orchestration is for. An object is asked by a global expect; a node by a global one to freeze and a local one to drain.
         state:
           type: string
-          description: One of running, succeeded, aborted, refused.
+          description: |
+            One of running, succeeded, failed, aborted, refused. An
+            orchestration ends failed when an instance, or a node, ended it
+            on a failure, which error names, as "start failed on node1".
         error:
           type: string
         started_at:
@@ -13487,7 +13693,7 @@ components:
         - is_monitored
         - is_standby
       properties:
-        holds:
+        hold:
           description: |
             the values the resource holds on the node publishing the
             configuration, or on every node when shared, by class code, as
@@ -13767,6 +13973,11 @@ components:
           format: date-time
         state:
           $ref: '#/components/schemas/Provisioned'
+        recorded:
+          type: boolean
+          description: |
+            a provision made the resource on the node, or a sysadmin declared
+            it with a provision --state-only: what it holds is its own
 
     ResourceStatus:
       x-go-type: resource.Status
@@ -14057,6 +14268,13 @@ components:
             type: string
         pace:
           type: string
+        reason:
+          description: |
+            why the scheduler leaves the job unplanned, as on a node not
+            running a job one instance of the object runs: "runs on n1".
+            Empty for a job planned.
+          type: string
+          x-go-type-skip-optional-pointer: true
 
     ScheduleConfig:
       type: object
@@ -14218,6 +14436,10 @@ components:
         store:
           type: string
           description: The reference to the store, as the store keyword of a sync.store resource and the store parameter of the store snapshot requests name it.
+        path:
+          type: string
+          description: The store object, empty for a store#<name> section of the cluster configuration or of a sec.
+          x-go-type-skip-optional-pointer: true
         type:
           type: string
         url:
@@ -14502,11 +14724,6 @@ components:
         parallel:
           type: boolean
 
-    SubsetsConfig:
-      type: array
-      items:
-        $ref: '#/components/schemas/SubsetConfig'
-
     Topology:
       type: string
       description: "object topology"
@@ -14694,13 +14911,21 @@ components:
     LogFilter:
       name: filter
       in: query
-      description: list of log filter
+      description: |
+        The journal matches the log entries are filtered by, one FIELD=value
+        per filter parameter. An entry is reported when it matches every
+        field given, and one of the values of a field given several times.
+
+        The field is a journal field, in upper case, as SESSION_ID, EXEC_ID,
+        ORCHESTRATION_ID, REQUEST_ID, OBJ_PATH, OBJ_NAMESPACE, OBJ_KIND,
+        OBJ_NAME, RID, NODE, LEVEL or PKG. A field no entry carries reports
+        no entry.
       schema:
         type: array
         items:
           type: string
-          description: "a filter expression: label=value[,label=value]..."
-          example: sid=9a8e04e6-bc12-43e6-83d1-fe10d5363ea7
+          description: "A journal match: FIELD=value."
+          example: SESSION_ID=9a8e04e6-bc12-43e6-83d1-fe10d5363ea7
 
     LogGrep:
       name: grep
@@ -14721,9 +14946,38 @@ components:
     LogLines:
       name: lines
       in: query
-      description: report this number of past last log entries
+      description: |
+        Report this number of past last log entries, 50 by default. With
+        since or until, the last entries of their window, every entry of it
+        by default or when 0 or less.
       schema:
         type: integer
+
+    LogSince:
+      name: since
+      in: query
+      description: |
+        Report the log entries logged since this time: a negative duration
+        before now, as -1h or -90m, judged on the clock of the node, or a
+        RFC3339 time, as 2026-12-02T10:00:00Z or 2026-12-02T10:00:00+01:00.
+        Another value, a positive duration included, is answered 400, as a
+        since after the until. The window is read in whole seconds, since
+        rounded down and until up: it may hold up to a second more at each
+        end. A daemon of a version not knowing it ignores it, and answers
+        its last entries.
+      schema:
+        type: string
+      example: -1h
+
+    LogUntil:
+      name: until
+      in: query
+      description: |
+        Report the log entries logged until this time, of the form of
+        since. Refused with follow, which journalctl would ignore it with.
+      schema:
+        type: string
+      example: -10m
 
     inQueryNamespaceOptional:
       name: namespace

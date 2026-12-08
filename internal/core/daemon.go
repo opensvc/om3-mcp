@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -314,6 +315,25 @@ type clusterResourceStatus struct {
 	StartBlocker *ResourceStartBlocker `json:"start_blocker"`
 }
 
+type clusterInstanceStatus struct {
+	Availability string                           `json:"avail"`
+	Overall      string                           `json:"overall"`
+	Provisioned  string                           `json:"provisioned"`
+	FrozenAt     string                           `json:"frozen_at"`
+	FrozenScope  string                           `json:"frozen_scope"`
+	StoppedAt    string                           `json:"stopped_at"`
+	Resources    map[string]clusterResourceStatus `json:"resources"`
+}
+
+func (s *clusterInstanceStatus) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "resources")
+	if err != nil {
+		return err
+	}
+	type plain clusterInstanceStatus
+	return json.Unmarshal(data, (*plain)(s))
+}
+
 type clusterStatusResponse struct {
 	Cluster struct {
 		Config struct {
@@ -372,15 +392,7 @@ type clusterStatusResponse struct {
 					GlobalExpect   string `json:"global_expect"`
 					LocalExpect    string `json:"local_expect"`
 				} `json:"monitor"`
-				Status *struct {
-					Availability string                           `json:"avail"`
-					Overall      string                           `json:"overall"`
-					Provisioned  string                           `json:"provisioned"`
-					FrozenAt     string                           `json:"frozen_at"`
-					FrozenScope  string                           `json:"frozen_scope"`
-					StoppedAt    string                           `json:"stopped_at"`
-					Resources    map[string]clusterResourceStatus `json:"resources"`
-				} `json:"status"`
+				Status *clusterInstanceStatus `json:"status"`
 				Config *struct {
 					Scope       []string `json:"scope"`
 					Orchestrate string   `json:"orchestrate"`

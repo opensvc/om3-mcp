@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -108,16 +109,27 @@ type daemonInstance struct {
 		IsLeader            bool   `json:"is_leader"`
 		IsHALeader          bool   `json:"is_ha_leader"`
 	} `json:"monitor"`
-	Status *struct {
-		Availability  string                              `json:"avail"`
-		Overall       string                              `json:"overall"`
-		Provisioned   string                              `json:"provisioned"`
-		FrozenAt      string                              `json:"frozen_at"`
-		FrozenScope   string                              `json:"frozen_scope"`
-		LastStartedAt string                              `json:"last_started_at"`
-		UpdatedAt     string                              `json:"updated_at"`
-		Resources     map[string]daemonResourceStatusData `json:"resources"`
-	} `json:"status"`
+	Status *daemonInstanceStatus `json:"status"`
+}
+
+type daemonInstanceStatus struct {
+	Availability  string                              `json:"avail"`
+	Overall       string                              `json:"overall"`
+	Provisioned   string                              `json:"provisioned"`
+	FrozenAt      string                              `json:"frozen_at"`
+	FrozenScope   string                              `json:"frozen_scope"`
+	LastStartedAt string                              `json:"last_started_at"`
+	UpdatedAt     string                              `json:"updated_at"`
+	Resources     map[string]daemonResourceStatusData `json:"resources"`
+}
+
+func (s *daemonInstanceStatus) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "resources")
+	if err != nil {
+		return err
+	}
+	type plain daemonInstanceStatus
+	return json.Unmarshal(data, (*plain)(s))
 }
 
 type daemonResourceStatusData struct {

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"sort"
@@ -60,6 +61,15 @@ type daemonPoolVolume struct {
 	IsOrphan bool             `json:"is_orphan"`
 	Children []string         `json:"children"`
 	Charges  map[string]int64 `json:"charges"`
+}
+
+func (v *daemonPoolVolume) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "charges")
+	if err != nil {
+		return err
+	}
+	type plain daemonPoolVolume
+	return json.Unmarshal(data, (*plain)(v))
 }
 
 // ListPoolVolumes reads the volumes the pools serve, the objects using them
