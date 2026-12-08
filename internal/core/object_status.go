@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
@@ -144,6 +145,15 @@ type daemonObjectData struct {
 	Datastore        *daemonDatastore          `json:"datastore"`
 	Registry         *daemonRegistry           `json:"registry"`
 	Store            *daemonStore              `json:"store"`
+}
+
+func (d *daemonObjectData) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "instances")
+	if err != nil {
+		return err
+	}
+	type plain daemonObjectData
+	return json.Unmarshal(data, (*plain)(d))
 }
 
 func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatus, error) {

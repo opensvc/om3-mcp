@@ -521,14 +521,14 @@ func (p *instanceStatusProjection) normalize(value any, shape *instanceStatusSha
 			return invalid()
 		}
 		for _, name := range shape.required {
-			if fields[name] == nil {
+			if value, _ := pluralField(fields, name); value == nil {
 				return nil, fmt.Errorf("missing required field at %s", instancePointer(path, name))
 			}
 		}
 		result := make(map[string]any)
 		for _, name := range instanceSortedKeys(shape.fields) {
 			childShape := shape.fields[name]
-			child, exists := fields[name]
+			child, exists := pluralField(fields, name)
 			if !exists && childShape.kind != "date" && name != "global_expect_options" {
 				continue
 			}
