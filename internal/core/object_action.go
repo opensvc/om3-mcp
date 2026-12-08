@@ -58,7 +58,7 @@ var objectActionKinds = map[ObjectAction][]string{
 	// The daemon declares unprovision and purge for svc and vol, and takes
 	// any kind: the purge of a cfg, a sec or a usr is a delete.
 	ObjectActionUnprovision: {"svc", "vol"},
-	ObjectActionPurge:       {"svc", "vol"},
+	ObjectActionPurge:       {"svc", "vol", "cfg", "sec", "usr"},
 }
 
 // ObjectActionOptions are the options of the actions that take some.
@@ -139,9 +139,6 @@ func (s *Service) SubmitObjectAction(ctx context.Context, path string, action Ob
 		return ObjectActionResult{}, err
 	}
 	if !slices.Contains(kinds, reference.Kind) {
-		if action == ObjectActionPurge && slices.Contains(objectActionKinds[ObjectActionDelete], reference.Kind) {
-			return ObjectActionResult{}, fmt.Errorf("a %s object holds nothing to unprovision: its purge is a delete, delete_object", reference.Kind)
-		}
 		return ObjectActionResult{}, fmt.Errorf("the %s action applies to %s objects only", action, strings.Join(kinds, ", "))
 	}
 	if options.InterruptSyncs && action != ObjectActionStop && action != ObjectActionSwitch {
@@ -179,14 +176,6 @@ func (s *Service) SubmitObjectAction(ctx context.Context, path string, action Ob
 		query = url.Values{}
 		for _, operation := range options.Sets {
 			query.Add("set", operation)
-		}
-	case ObjectActionDelete:
-		if err := s.refuseLeakingDelete(ctx, reference); err != nil {
-			return ObjectActionResult{}, err
-		}
-	case ObjectActionUnprovision, ObjectActionPurge:
-		if err := s.refuseUnprovisionUp(ctx, reference, action); err != nil {
-			return ObjectActionResult{}, err
 		}
 	}
 	if options.ConfigUpdatedAt != "" {
@@ -259,45 +248,6 @@ func validateLifecycleOptions(action ObjectAction, options ObjectActionOptions) 
 		key, _, _ := strings.Cut(operation, "=")
 		if !capOperation.MatchString(operation) || strings.ContainsAny(key[len(key)-1:], "+-|^!<>") {
 			return fmt.Errorf("cap operation %q must be [<section>.]pg_<name>[@<node>]=<value>, the operator = only", operation)
-		}
-	}
-	return nil
-}
-
-// refuseLeakingDelete refuses to delete an object an instance of which
-// runs, or, for a svc or a vol, holds provisioned resources: the daemon
-// deletes the configuration all the same, and leaves the resources mounted,
-// or the storage, held by nothing.
-func (s *Service) refuseLeakingDelete(ctx context.Context, reference ClusterObjectReference) error {
-	instances, err := s.ListObjectInstances(ctx, ListObjectInstancesOptions{Path: reference.Path, Limit: maxListObjectInstancesLimit})
-	if err != nil {
-		return fmt.Errorf("delete object %s: read its instances: %w", reference.Path, err)
-	}
-	for _, instance := range instances.Instances {
-		switch instance.Availability {
-		case "down", "n/a", "":
-		default:
-			return fmt.Errorf("delete object %s: the instance on %s is %s: stop it, then purge it, purge_object, which unprovisions and deletes it", reference.Path, instance.Node, instance.Availability)
-		}
-		if (reference.Kind == "svc" || reference.Kind == "vol") && (instance.Provisioned == "true" || instance.Provisioned == "mixed") {
-			return fmt.Errorf("delete object %s: the instance on %s is provisioned: stop it, then purge it, purge_object, which unprovisions and deletes it", reference.Path, instance.Node)
-		}
-	}
-	return nil
-}
-
-// refuseUnprovisionUp refuses to unprovision or purge an object an instance
-// of which is up or warn: the daemon asks nothing, stops the instance, then
-// destroys the data its disk and fs resources hold, where an operator would
-// expect a refusal of a service running.
-func (s *Service) refuseUnprovisionUp(ctx context.Context, reference ClusterObjectReference, action ObjectAction) error {
-	instances, err := s.ListObjectInstances(ctx, ListObjectInstancesOptions{Path: reference.Path, Limit: maxListObjectInstancesLimit})
-	if err != nil {
-		return fmt.Errorf("%s object %s: read its instances: %w", action, reference.Path, err)
-	}
-	for _, instance := range instances.Instances {
-		if instance.Availability == "up" || instance.Availability == "warn" {
-			return fmt.Errorf("%s object %s: the instance on %s is %s: stop it first, stop_object; the %s destroys the data of its disk and fs resources", action, reference.Path, instance.Node, instance.Availability, action)
 		}
 	}
 	return nil

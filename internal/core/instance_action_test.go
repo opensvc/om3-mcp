@@ -18,10 +18,9 @@ const (
 )
 
 // instanceActionClient answers the reads of an instance action, the
-// instances, the topology and the execution, and records the POST.
+// instances and the execution, and records the POST.
 type instanceActionClient struct {
 	instances []string
-	topology  string
 	// execs are the answers to the successive reads of the execution; the
 	// last one repeats.
 	execs   []string
@@ -45,9 +44,6 @@ type instanceActionClient struct {
 	taskTypes    string
 	taskKeywords string
 	taskInfo     string
-	// orchestrate and frozen are those of the object, nodeFrozenAt the
-	// freeze time of n1, for a shutdown.
-	orchestrate, frozen, nodeFrozenAt string
 }
 
 func (c *instanceActionClient) GetJSON(_ context.Context, path string, query url.Values, output any) error {
@@ -68,10 +64,6 @@ func (c *instanceActionClient) GetJSON(_ context.Context, path string, query url
 		return json.Unmarshal([]byte(`{"kind":"KeywordList","items":[`+c.taskKeywords+`]}`), output)
 	case path == "/api/node/name/n1/instance/path/test/svc/web":
 		return json.Unmarshal([]byte(`{"kind":"InstanceItem","meta":{"node":"n1","object":"test/svc/web"},"data":{"config":{"csum":"c","priority":50,"scope":["n1"],"updated_at":"2026-10-23T12:00:00Z"},"status":{"avail":"n/a","overall":"n/a","provisioned":"n/a","resources":{`+c.taskInfo+`}}}}`), output)
-	case path == "/api/object":
-		return json.Unmarshal([]byte(fmt.Sprintf(`{"items":[{"meta":{"object":%q},"data":{"topology":%q,"orchestrate":%q,"frozen":%q}}]}`, query.Get("path"), c.topology, c.orchestrate, c.frozen)), output)
-	case path == "/api/cluster/status":
-		return json.Unmarshal([]byte(fmt.Sprintf(`{"cluster":{"config":{"nodes":["n1","n2"]},"node":{"n1":{"status":{"frozen_at":%q}}}}}`, c.nodeFrozenAt)), output)
 	case strings.HasPrefix(path, "/api/node/name/n1/daemon/exec/id/"):
 		c.execReads++
 		if c.execErr != nil {
@@ -175,7 +167,6 @@ func TestRunInstanceActionSendsItsOptionsAndReadsTheExecution(t *testing.T) {
 	} {
 		client := &instanceActionClient{
 			instances: []string{instanceMonitorRecord("test/svc/web", "n1", "down", "idle")},
-			topology:  "failover",
 			execs:     []string{execRecord("running", nil, false, ""), execRecord("failed", &one, true, "exit status 1")},
 			logs:      []string{execLogEntry("warn", `ip#1: stderr: Cannot find device "eth0"`), execLogEntry("error", "ip#1: start: ip exit code 1")},
 		}
@@ -243,7 +234,7 @@ func TestRunInstanceActionReturnsAnExecutionStillRunning(t *testing.T) {
 	}
 }
 
-func TestRunInstanceActionRefusesBeforeTheCall(t *testing.T) {
+func TestRunInstanceActionChecksBeforeTheCall(t *testing.T) {
 	up := instanceMonitorRecord("test/svc/web", "n2", "up", "idle")
 	down := instanceMonitorRecord("test/svc/web", "n1", "down", "idle")
 	for _, tc := range []struct {
@@ -253,49 +244,50 @@ func TestRunInstanceActionRefusesBeforeTheCall(t *testing.T) {
 		action    InstanceAction
 		options   InstanceActionOptions
 		instances []string
-		topology  string
 		want      string
 	}{
-		{"selector", "test/svc/*", "n1", InstanceActionStart, InstanceActionOptions{}, nil, "", "without wildcard or selector"},
-		{"kind", "test/cfg/web", "n1", InstanceActionStart, InstanceActionOptions{}, nil, "", "svc, vol objects only"},
-		{"node alias", "test/svc/web", "_", InstanceActionStart, InstanceActionOptions{}, nil, "", "the _ alias"},
-		{"rid selector", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{Rids: []string{"fs"}}, nil, "", "one exact resource id"},
-		{"rids on freeze", "test/svc/web", "n1", InstanceActionFreeze, InstanceActionOptions{Rids: []string{"fs#1"}}, nil, "", "do not apply to the freeze and unfreeze actions"},
-		{"leader on stop", "test/svc/web", "n1", InstanceActionStop, InstanceActionOptions{Leader: true}, nil, "", "unprovision action only"},
-		{"state only on stop", "test/svc/web", "n1", InstanceActionStop, InstanceActionOptions{StateOnly: true}, nil, "", "unprovision action only"},
-		{"state only and leader", "test/svc/web", "n1", InstanceActionUnprovision, InstanceActionOptions{StateOnly: true, Leader: true}, nil, "", "exclusive"},
-		{"rollback on stop", "test/svc/web", "n1", InstanceActionStop, InstanceActionOptions{DisableRollback: true}, nil, "", "start, restart and startstandby actions only"},
-		{"rollback on shutdown", "test/svc/web", "n1", InstanceActionShutdown, InstanceActionOptions{DisableRollback: true}, nil, "", "start, restart and startstandby actions only"},
-		{"syncs on shutdown", "test/svc/web", "n1", InstanceActionShutdown, InstanceActionOptions{InterruptSyncs: true}, nil, "", "stop action only"},
-		{"syncs on start", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{InterruptSyncs: true}, nil, "", "stop action only"},
-		{"config time", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{ConfigUpdatedAt: "yesterday"}, nil, "", "RFC 3339"},
-		{"wait", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{Wait: 61 * time.Second}, nil, "", "between 1 and 60 seconds"},
-		{"no instance", "test/svc/web", "n3", InstanceActionStop, InstanceActionOptions{}, []string{down, up}, "", "no instance on that node"},
-		{"failover start", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{}, []string{down, up}, "failover", "its instance on n2 is up"},
-		{"failover restart", "test/svc/web", "n1", InstanceActionRestart, InstanceActionOptions{Rids: []string{"fs#1"}}, []string{down, instanceMonitorRecord("test/svc/web", "n2", "warn", "idle")}, "failover", "its instance on n2 is warn"},
-		{"unprovision up", "test/svc/web", "n2", InstanceActionUnprovision, InstanceActionOptions{}, []string{down, up}, "", "stop it first, stop_instance"},
-		{"unprovision warn", "test/svc/web", "n2", InstanceActionUnprovision, InstanceActionOptions{Leader: true}, []string{down, instanceMonitorRecord("test/svc/web", "n2", "warn", "idle")}, "", "the instance is warn"},
+		{"selector", "test/svc/*", "n1", InstanceActionStart, InstanceActionOptions{}, nil, "without wildcard or selector"},
+		{"kind", "test/cfg/web", "n1", InstanceActionStart, InstanceActionOptions{}, nil, "svc, vol objects only"},
+		{"node alias", "test/svc/web", "_", InstanceActionStart, InstanceActionOptions{}, nil, "the _ alias"},
+		{"rid selector", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{Rids: []string{"fs"}}, nil, "one exact resource id"},
+		{"rids on freeze", "test/svc/web", "n1", InstanceActionFreeze, InstanceActionOptions{Rids: []string{"fs#1"}}, nil, "do not apply to the freeze and unfreeze actions"},
+		{"leader on stop", "test/svc/web", "n1", InstanceActionStop, InstanceActionOptions{Leader: true}, nil, "unprovision action only"},
+		{"state only on stop", "test/svc/web", "n1", InstanceActionStop, InstanceActionOptions{StateOnly: true}, nil, "unprovision action only"},
+		{"state only and leader", "test/svc/web", "n1", InstanceActionUnprovision, InstanceActionOptions{StateOnly: true, Leader: true}, nil, "exclusive"},
+		{"rollback on stop", "test/svc/web", "n1", InstanceActionStop, InstanceActionOptions{DisableRollback: true}, nil, "start, restart and startstandby actions only"},
+		{"rollback on shutdown", "test/svc/web", "n1", InstanceActionShutdown, InstanceActionOptions{DisableRollback: true}, nil, "start, restart and startstandby actions only"},
+		{"syncs on shutdown", "test/svc/web", "n1", InstanceActionShutdown, InstanceActionOptions{InterruptSyncs: true}, nil, "stop action only"},
+		{"syncs on start", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{InterruptSyncs: true}, nil, "stop action only"},
+		{"config time", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{ConfigUpdatedAt: "yesterday"}, nil, "RFC 3339"},
+		{"wait", "test/svc/web", "n1", InstanceActionStart, InstanceActionOptions{Wait: 61 * time.Second}, nil, "between 1 and 60 seconds"},
+		{"no instance", "test/svc/web", "n3", InstanceActionStop, InstanceActionOptions{}, []string{down, up}, "no instance on that node"},
 	} {
-		client := &instanceActionClient{instances: tc.instances, topology: tc.topology}
+		client := &instanceActionClient{instances: tc.instances}
 		_, err := New(client).RunInstanceAction(context.Background(), tc.path, tc.node, tc.action, tc.options)
 		if err == nil || !strings.Contains(err.Error(), tc.want) || len(client.posts) != 0 {
 			t.Fatalf("%s: %v, posts %v", tc.name, err, client.posts)
 		}
 	}
 
-	// A flex service, or a stop, runs beside an instance up elsewhere.
-	for _, tc := range []struct {
-		action   InstanceAction
-		topology string
-	}{{InstanceActionStart, "flex"}, {InstanceActionStop, "failover"}, {InstanceActionFreeze, "failover"}, {InstanceActionUnprovision, "failover"}} {
-		client := &instanceActionClient{instances: []string{down, up}, topology: tc.topology, execs: []string{execRecord("succeeded", new(int), true, "")}}
-		if _, err := New(client).RunInstanceAction(context.Background(), "test/svc/web", "n1", tc.action, InstanceActionOptions{}); err != nil || len(client.posts) != 1 {
-			t.Fatalf("%s %s: %v", tc.action, tc.topology, err)
+	// What the instances run is the daemon's to judge: a start or a restart
+	// beside an instance up elsewhere goes to it, failover or not, the
+	// topology unread.
+	for _, action := range []InstanceAction{InstanceActionStart, InstanceActionRestart, InstanceActionStop, InstanceActionFreeze, InstanceActionUnprovision} {
+		client := &instanceActionClient{instances: []string{down, up}, execs: []string{execRecord("succeeded", new(int), true, "")}}
+		if _, err := New(client).RunInstanceAction(context.Background(), "test/svc/web", "n1", action, InstanceActionOptions{}); err != nil || len(client.posts) != 1 {
+			t.Fatalf("%s: %v", action, err)
 		}
 	}
 
-	// A record of the state touches nothing: an instance up is not refused.
-	client := &instanceActionClient{instances: []string{down, up}, execs: []string{execRecord("succeeded", new(int), true, "")}}
+	// An instance up is unprovisioned all the same: the daemon stops it
+	// first.
+	client := &instanceActionClient{instances: []string{instanceMonitorRecord("test/svc/web", "n1", "up", "idle")}, execs: []string{execRecord("succeeded", new(int), true, "")}}
+	if _, err := New(client).RunInstanceAction(context.Background(), "test/svc/web", "n1", InstanceActionUnprovision, InstanceActionOptions{}); err != nil || len(client.posts) != 1 {
+		t.Fatalf("unprovision of an instance up: %v, posts %v", err, client.posts)
+	}
+
+	// A record of the state touches nothing.
+	client = &instanceActionClient{instances: []string{down, up}, execs: []string{execRecord("succeeded", new(int), true, "")}}
 	if result, err := New(client).RunInstanceAction(context.Background(), "test/svc/web", "n2", InstanceActionUnprovision, InstanceActionOptions{StateOnly: true}); err != nil || len(client.posts) != 1 || client.query.Get("state_only") != "true" || !result.StateOnly {
 		t.Fatalf("state only on an instance up: %+v %v", result, err)
 	}
@@ -315,7 +307,7 @@ func TestRunInstanceActionRefusesBeforeTheCall(t *testing.T) {
 	}
 }
 
-func TestClearInstanceLiftsAFailureOnly(t *testing.T) {
+func TestClearInstanceLiftsTheMonitorState(t *testing.T) {
 	client := &instanceActionClient{monitor: []string{"start failed", "start failed", "idle"}}
 	result, err := New(client).ClearInstance(context.Background(), "test/svc/web", "n1")
 	if err != nil || !result.Cleared || result.PreviousState != "start failed" || result.CurrentState != "idle" {
@@ -325,15 +317,19 @@ func TestClearInstanceLiftsAFailureOnly(t *testing.T) {
 		t.Fatalf("posted %v", client.posts)
 	}
 
-	for state, want := range map[string]string{
-		"idle":     "nothing to clear",
-		"starting": `its monitor state is "starting", not a failure`,
-		"stopped":  `its monitor state is "stopped", not a failure`,
-	} {
-		client := &instanceActionClient{monitor: []string{state}}
-		if _, err := New(client).ClearInstance(context.Background(), "test/svc/web", "n1"); err == nil || !strings.Contains(err.Error(), want) || len(client.posts) != 0 {
-			t.Fatalf("%s: %v, posts %v", state, err, client.posts)
-		}
+	// A state not failed goes to the daemon all the same, which sets the
+	// monitor idle: it is read again as a failed one is.
+	client = &instanceActionClient{monitor: []string{"starting", "starting", "idle"}}
+	result, err = New(client).ClearInstance(context.Background(), "test/svc/web", "n1")
+	if err != nil || len(client.posts) != 1 || !result.Cleared || result.PreviousState != "starting" || result.CurrentState != "idle" {
+		t.Fatalf("starting: %+v %v, posts %v", result, err, client.posts)
+	}
+	// An idle one has nothing to wait for.
+	client = &instanceActionClient{monitor: []string{"idle"}}
+	began := time.Now()
+	result, err = New(client).ClearInstance(context.Background(), "test/svc/web", "n1")
+	if err != nil || len(client.posts) != 1 || result.Cleared || result.CurrentState != "idle" || time.Since(began) > time.Second {
+		t.Fatalf("idle: %+v %v, posts %v", result, err, client.posts)
 	}
 	client = &instanceActionClient{}
 	if _, err := New(client).ClearInstance(context.Background(), "test/sec/web", "dev5n1,dev5n2"); err == nil || len(client.reads) != 0 {
@@ -426,26 +422,13 @@ func TestRunTaskRefusesBeforeTheCall(t *testing.T) {
 }
 
 // A shutdown does not flag the instance stopped: on an object orchestrated
-// ha, the daemon would start it again, or fail over, unless the object, the
-// instance or the node is frozen.
-func TestShutdownInstanceRefusesWhatTheDaemonWouldUndo(t *testing.T) {
+// ha, the daemon may start it again, or fail over, unless the object, the
+// instance or the node is frozen. It runs it all the same: its call to make.
+func TestShutdownInstanceGoesToTheDaemon(t *testing.T) {
 	frozenInstance := `{"meta":{"node":"n1","object":"test/svc/web"},"data":{"status":{"avail":"up","frozen_at":"2026-10-23T12:00:00Z"},"monitor":{"state":"idle"}}}`
 	up := instanceMonitorRecord("test/svc/web", "n1", "up", "idle")
-	zero := "0001-01-01T00:00:00Z"
-	client := &instanceActionClient{instances: []string{up}, orchestrate: "ha", frozen: "unfrozen", nodeFrozenAt: zero}
-	if _, err := New(client).RunInstanceAction(context.Background(), "test/svc/web", "n1", InstanceActionShutdown, InstanceActionOptions{}); err == nil || !strings.Contains(err.Error(), "freeze_instance on n1 first") || len(client.posts) != 0 ||
-		// The next step only: a tool named beside it, which does something
-		// else, is taken for an instruction.
-		strings.Contains(err.Error(), "stop_instance") {
-		t.Fatalf("unfrozen ha: %v %v", err, client.posts)
-	}
-	for name, client := range map[string]*instanceActionClient{
-		"object frozen":   {instances: []string{up}, orchestrate: "ha", frozen: "frozen", nodeFrozenAt: zero},
-		"instance frozen": {instances: []string{frozenInstance}, orchestrate: "ha", frozen: "unfrozen", nodeFrozenAt: zero},
-		"node frozen":     {instances: []string{up}, orchestrate: "ha", frozen: "unfrozen", nodeFrozenAt: "2026-10-23T12:00:00Z"},
-		"not ha":          {instances: []string{up}, orchestrate: "no", frozen: "unfrozen", nodeFrozenAt: zero},
-	} {
-		client.execs = []string{execRecord("succeeded", new(int), true, "")}
+	for name, instances := range map[string][]string{"up": {up}, "instance frozen": {frozenInstance}} {
+		client := &instanceActionClient{instances: instances, execs: []string{execRecord("succeeded", new(int), true, "")}}
 		if _, err := New(client).RunInstanceAction(context.Background(), "test/svc/web", "n1", InstanceActionShutdown, InstanceActionOptions{}); err != nil || len(client.posts) != 1 || client.posts[0] != "/api/node/name/n1/instance/path/test/svc/web/action/shutdown" {
 			t.Errorf("%s: %v %v", name, err, client.posts)
 		}

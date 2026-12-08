@@ -38,12 +38,12 @@ Implementation:
 
 | Tool | OpenSVC API | Kinds | Destructive | Idempotent |
 |---|---|---|---:|---:|
-| `start_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/start` | svc, vol | No | Yes |
+| `start_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/start` | svc, vol | Yes | Yes |
 | `stop_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/stop` | svc, vol | Yes | Yes |
 | `restart_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/restart` | svc, vol | Yes | No |
 | `freeze_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/freeze` | svc, vol | No | Yes |
 | `unfreeze_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/unfreeze` | svc, vol | Yes | Yes |
-| `clear_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/clear` | svc, vol, cfg, nscfg, sec, usr | No | Yes |
+| `clear_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/clear` | svc, vol, cfg, nscfg, sec, usr | Yes | Yes |
 | `unprovision_instance` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/unprovision[?rid=…&leader=true]` | svc, vol | Yes | Yes |
 | `mark_instance_unprovisioned` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/unprovision?state_only=true[&rid=…]` | svc, vol | No | Yes |
 | `run_task` | `POST /api/node/name/<node>/instance/path/<ns>/<kind>/<name>/action/run?rid=task#…[&env=K=V…]` | svc, vol | Yes | No |
@@ -83,33 +83,32 @@ They require `operator` on the object namespace; `unprovision_instance`,
   above its `flex_target`, the daemon stops a non-leader instance in return.
   The daemon refuses with 403 a start beyond the claims of the namespace.
 - The daemon starts an instance of a failover service while another runs on a
-  peer, and then runs it on two nodes, on the same shared storage: the MCP
-  reads the topology of the object and its instances, and refuses
-  `start_instance` and `restart_instance` when another instance is `up` or
-  `warn`. `switch_object` moves the service.
+  peer, and then runs it on two nodes, on the same shared storage. The MCP
+  does not refuse it, the daemon being the authority on what runs where:
+  `start_instance` is destructive, as `restart_instance` is, for the human
+  to confirm it, and their descriptions say that `switch_object` moves the
+  service instead.
 - `freeze_instance` freezes this node only: the daemon no longer elects it
   to run an ha service, and stops its automatic actions there.
   `unfreeze_instance` gives that node back to the daemon, destructive as
   `unfreeze_object`.
 - `clear_instance` sets the monitor state of the instance to `idle`, and
   nothing else. The daemon sets it whatever the current state, idle under an
-  action still running: the MCP reads the instance first, and accepts only
-  the failed states, `boot failed`, `shutdown failed`, `start failed`,
-  `stop failed`, `freeze failed`, `unfreeze failed`, `provision failed`,
-  `unprovision failed`, `delete failed`, `resize failed`, `cap failed`,
-  `prepare failed` and `purge failed`. It reads the instance again for 10 seconds at most, and
-  returns `previous_state`, `current_state` and `cleared`. The daemon lifts a
-  `start failed` itself when the object becomes up on another node: the clear
-  serves when the object stays down.
+  action still running, and the MCP leaves it the call: the tool is
+  destructive, for the human to confirm it, and its description says so.
+  Unless the state was `idle`, it reads the instance again for 10 seconds at
+  most. It returns `previous_state`, `current_state` and `cleared`. The
+  daemon lifts a `start failed` itself when the object becomes up on another
+  node: the clear serves when the object stays down.
 - `unprovision_instance` stops then unprovisions the resources of the
   instance, or those of `rids`, triggers included, which destroys the data
   of the disk and fs resources, outside of the orchestration of the object.
   `leader: true` unprovisions the resources the instances share too, which
   the other instances lose; by default they are left, and
   `unprovision_object` unprovisions every node in order. The daemon looks at
-  nothing first: the MCP refuses an instance `up` or `warn`, `stop_instance`
-  first. `to`, `subset`, `tag`, `slaves`, `master` and `force` are not
-  offered.
+  nothing first, nor does the MCP: an instance `up` or `warn` is stopped,
+  then its data destroyed. `to`, `subset`, `tag`, `slaves`, `master` and
+  `force` are not offered.
 - `mark_instance_unprovisioned` sends the same unprovision with
   `state_only=true`: the daemon records each resource, or those of `rids`, as
   unprovisioned, its provisioned value and record, and touches nothing,
@@ -147,16 +146,12 @@ every resource of the instance, and `shutdown_instance` without `rids` too.
   triggers: what precedes the shutdown of the node. Not flagging the
   instance stopped, on an object `orchestrate=ha` it is undone at once: the
   daemon, seeing the instance down without the flag, starts it again here
-  when the node leads the placement, or fails over. The MCP reads the
-  orchestration and the freeze of the object, the freeze of the instance and
-  of the node, and refuses the shutdown of an instance of an ha object none
-  of them freezes: `freeze_instance` on that node first, the narrowest freeze,
-  which leaves the service free to fail over, then the shutdown again. The
-  drain of a node freezes the node itself before its shutdowns.
-  `stop_instance` flags the instance, but leaves the standby resources up:
-  the refusal says so, since a model offered it as the way out of the guard
-  in the recette of 2026-10-23, where the shutdown was asked before a
-  reboot. It takes `rids`, not `force`. Destructive.
+  when the node leads the placement, or fails over. The MCP does not refuse
+  it: the description says to freeze first, `freeze_instance` on that node,
+  the narrowest freeze, which leaves the service free to fail over. The drain
+  of a node freezes the node itself before its shutdowns. `stop_instance`
+  flags the instance, but leaves the standby resources up. It takes `rids`,
+  not `force`. Destructive.
 - `update_instance_caps` writes the `pg_*` keywords of the configuration in
   the cgroups of the instance on that node, as a start does; a memory limit
   lowered under what the instance uses ends its processes: destructive.

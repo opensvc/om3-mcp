@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,11 +30,6 @@ const (
 	// maxNodeInstances bounds the instances a drain lists.
 	maxNodeInstances = 100
 )
-
-// failedNodeMonitorStates are the node monitor states of an action that
-// failed, the ones a clear lifts: the daemon sets the state a clear asks
-// without looking at the current one.
-var failedNodeMonitorStates = []string{"freeze failed", "unfreeze failed", "drain failed", "shutdown failed"}
 
 type NodeExecActionResult struct {
 	Provenance Provenance `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
@@ -88,9 +82,9 @@ type NodeAbortResult struct {
 type NodeClearResult struct {
 	Provenance    Provenance `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
 	Node          string     `json:"node" jsonschema:"the node cleared"`
-	PreviousState string     `json:"previous_state" jsonschema:"the failed node monitor state read before the clear"`
+	PreviousState string     `json:"previous_state" jsonschema:"the node monitor state read before the clear"`
 	CurrentState  string     `json:"current_state" jsonschema:"the node monitor state read last after the clear"`
-	Cleared       bool       `json:"cleared" jsonschema:"whether the node monitor state was seen to leave the failed state within 10 seconds"`
+	Cleared       bool       `json:"cleared" jsonschema:"whether the node monitor state was seen to leave the state read before the clear within 10 seconds; false when it was idle, as nothing is waited for"`
 }
 
 // RunNodeExecAction freezes or unfreezes one node, then waits a bounded
@@ -306,8 +300,8 @@ func (s *Service) AbortNode(ctx context.Context, node string) (NodeAbortResult, 
 	return result, nil
 }
 
-// ClearNode lifts the failed monitor state of one node, then reads it again
-// for a bounded time.
+// ClearNode sets idle the monitor state of one node, then, unless it was
+// idle, reads it again for a bounded time.
 func (s *Service) ClearNode(ctx context.Context, node string) (NodeClearResult, error) {
 	if err := validateNodeTarget(node); err != nil {
 		return NodeClearResult{}, err
@@ -320,18 +314,17 @@ func (s *Service) ClearNode(ctx context.Context, node string) (NodeClearResult, 
 	if err != nil {
 		return NodeClearResult{}, fmt.Errorf("clear node %s: %w", node, err)
 	}
-	switch state := previous.Monitor.State; {
-	case slices.Contains(failedNodeMonitorStates, state):
-	case state == "idle":
-		return NodeClearResult{}, fmt.Errorf("clear node %s: nothing to clear: its monitor state is idle", node)
-	default:
-		return NodeClearResult{}, fmt.Errorf("clear node %s: its monitor state is %q, not a failure: an action is running or ending, and a clear would set the monitor idle under it", node, state)
-	}
 	// The daemon answers 200 with a null body.
 	if err := poster.PostJSON(ctx, fmt.Sprintf("/api/node/name/%s/action/clear", node), nil, nil, nil); err != nil {
 		return NodeClearResult{}, fmt.Errorf("clear node %s: %w", node, err)
 	}
 	result := NodeClearResult{Node: node, PreviousState: previous.Monitor.State, CurrentState: previous.Monitor.State}
+	// The daemon sets the monitor idle whatever its state: an idle one has
+	// nothing to wait for.
+	if previous.Monitor.State == "idle" {
+		result.Provenance = s.newProvenance()
+		return result, nil
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, clearNodeWait)
 	defer cancel()
 	for attempt := 0; !result.Cleared; attempt++ {

@@ -83,14 +83,16 @@ type PreviewActionOptions struct {
 // summary; a test holds the table to the arguments of the tools.
 var actionSummaries = map[string]string{
 	"cap_object":                "Cap the resources of {path}",
+	"clear_instance":            "Set the monitor of {path} on {node} idle, even under an action running",
+	"clear_node":                "Set the monitor of {node} idle, even under an action running",
 	"create_object_certificate": "Create the certificate of {path}",
-	"delete_object":             "Delete {path}, its configuration on every node",
+	"delete_object":             "Delete {path}, its configuration on every node, its resources left as they are",
 	"delete_object_data_key":    "Delete the key {name} of {path}",
 	"dequeue_node_actions":      "Run the actions the collector queued for {node}",
 	"disable_object":            "Disable {path}",
 	"drain_node":                "Drain {node}",
 	"giveback_object":           "Give {path} back to its preferred nodes",
-	"purge_object":              "Purge {path}: unprovision its resources on every node, then delete it",
+	"purge_object":              "Purge {path}: stop and unprovision its resources on every node, which destroys their data, then delete it",
 	"restart_daemon":            "Restart the daemon of {node}",
 	"restart_daemon_listener":   "Restart the daemon listener of {node}",
 	"restart_heartbeat":         "Restart the heartbeat {name} on {node}",
@@ -99,6 +101,7 @@ var actionSummaries = map[string]string{
 	"run_task":                  "Run the task {rids} of {path} on {node}",
 	"set_object_data_key":       "Set the key {name} of {path}",
 	"shutdown_instance":         "Shut down {path} on {node}, standby resources included",
+	"start_instance":            "Start {path} on {node}, even while another instance runs",
 	"stop_instance":             "Stop {path} on {node}",
 	"stop_object":               "Stop {path}",
 	"switch_object":             "Switch {path}",
@@ -106,8 +109,8 @@ var actionSummaries = map[string]string{
 	"unfreeze_instance":         "Unfreeze {path} on {node}",
 	"unfreeze_node":             "Unfreeze {node}",
 	"unfreeze_object":           "Unfreeze {path}",
-	"unprovision_instance":      "Unprovision {path} on {node}",
-	"unprovision_object":        "Unprovision {path} on every node",
+	"unprovision_instance":      "Unprovision {path} on {node}: stop it if running, then destroy the data of its resources",
+	"unprovision_object":        "Unprovision {path} on every node: stop it if running, then destroy the data of its resources",
 	"update_instance_caps":      "Apply the caps of {path} on {node}",
 }
 
