@@ -150,16 +150,22 @@ func TestNodeActionsRefuseBeforeTheCall(t *testing.T) {
 			return err
 		},
 		"abort unknown": func(s *Service) error { _, err := s.AbortNode(context.Background(), "n9"); return err },
-		"clear idle":    func(s *Service) error { _, err := s.ClearNode(context.Background(), "n1"); return err },
 	} {
 		s, client := service()
 		if err := call(s); err == nil || len(client.posts) != 0 {
 			t.Fatalf("%s: %v, posts %v", name, err, client.posts)
 		}
 	}
-	client := &nodeActionClient{monitors: []string{"draining|drained|2026-10-22T12:00:00Z"}}
-	if _, err := New(client).ClearNode(context.Background(), "n1"); err == nil || !strings.Contains(err.Error(), `its monitor state is "draining", not a failure`) || len(client.posts) != 0 {
-		t.Fatalf("clear draining: %v", err)
+	// A clear of a state not failed goes to the daemon all the same, which
+	// sets the monitor idle: it is read again as a failed one is. An idle one
+	// has nothing to wait for.
+	client := &nodeActionClient{monitors: []string{"draining|drained|2026-10-22T12:00:00Z", "draining|drained|2026-10-22T12:00:00Z", "idle|drained|2026-10-22T12:00:00Z"}}
+	if result, err := New(client).ClearNode(context.Background(), "n1"); err != nil || len(client.posts) != 1 || !result.Cleared || result.PreviousState != "draining" || result.CurrentState != "idle" {
+		t.Fatalf("clear draining: %+v %v", result, err)
+	}
+	client = &nodeActionClient{monitors: []string{"idle|none|"}}
+	if result, err := New(client).ClearNode(context.Background(), "n1"); err != nil || len(client.posts) != 1 || result.Cleared || result.CurrentState != "idle" {
+		t.Fatalf("clear idle: %+v %v", result, err)
 	}
 	// The refusal of the daemon is given as it says it.
 	client = &nodeActionClient{monitors: []string{"idle|none|"}, postErr: daemonProblemError{status: http.StatusConflict, detail: "same local expect none"}}

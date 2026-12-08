@@ -39,7 +39,7 @@ Implementation:
 | `unfreeze_node` | `POST /api/node/name/<node>/action/unfreeze` | Yes | Yes |
 | `drain_node` | `POST /api/node/name/<node>/action/drain` | Yes | Yes |
 | `abort_node` | `POST /api/node/name/<node>/action/abort` | No | Yes |
-| `clear_node` | `POST /api/node/name/<node>/action/clear` | No | Yes |
+| `clear_node` | `POST /api/node/name/<node>/action/clear` | Yes | Yes |
 | `refresh_node_capabilities` | `POST /api/node/name/<node>/action/scan/capabilities` | No | Yes |
 | `refresh_node_hardware` | `POST /api/node/name/<node>/action/push/asset` | No | Yes |
 | `refresh_node_disks` | `POST /api/node/name/<node>/action/push/disk` | No | Yes |
@@ -96,9 +96,9 @@ before the call.
   `completed`, `state` and `error`, as for the drain.
 - `clear_node` sets the node monitor state to `idle`. The daemon sets it
   whatever the current state, and answers 200 even when it is already
-  `idle`: the MCP reads the node first, and accepts only the failed states,
-  `freeze failed`, `unfreeze failed`, `drain failed` and `shutdown failed`. It
-  reads the node again for 10 seconds at most, and returns
+  `idle`; the MCP leaves it the call: the tool is destructive, for the human
+  to confirm it, and its description says so. Unless the state was `idle`,
+  it reads the node again for 10 seconds at most. It returns
   `previous_state`, `current_state` and `cleared`. A new drain or freeze
   lifts a failed state itself: the clear serves when nothing is asked again.
 

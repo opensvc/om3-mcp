@@ -55,15 +55,6 @@ const (
 	clearInstanceWait         = 10 * time.Second
 )
 
-// failedMonitorStates are the monitor states of an action that failed, the
-// ones a clear lifts. The daemon sets the state a clear asks without looking
-// at the current one: a clear of an action running would set the monitor
-// idle under it.
-var failedMonitorStates = []string{
-	"boot failed", "shutdown failed", "start failed", "stop failed", "freeze failed", "unfreeze failed",
-	"provision failed", "unprovision failed", "delete failed", "resize failed", "cap failed", "prepare failed", "purge failed",
-}
-
 type InstanceActionOptions struct {
 	// Rids are the exact ids of the resources a start, stop, restart or
 	// unprovision applies to; none, the whole instance.
@@ -113,9 +104,9 @@ type InstanceClearResult struct {
 	Provenance    Provenance             `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
 	Object        ClusterObjectReference `json:"object" jsonschema:"the canonical OpenSVC object reference"`
 	Node          string                 `json:"node" jsonschema:"the node of the instance"`
-	PreviousState string                 `json:"previous_state" jsonschema:"the failed monitor state read before the clear"`
+	PreviousState string                 `json:"previous_state" jsonschema:"the monitor state read before the clear"`
 	CurrentState  string                 `json:"current_state" jsonschema:"the monitor state read last after the clear"`
-	Cleared       bool                   `json:"cleared" jsonschema:"whether the monitor state was seen to leave the failed state within 10 seconds"`
+	Cleared       bool                   `json:"cleared" jsonschema:"whether the monitor state was seen to leave the state read before the clear within 10 seconds; false when it was idle, as nothing is waited for"`
 }
 
 type daemonInstanceActionAccepted struct {
@@ -146,7 +137,7 @@ func (s *Service) RunInstanceAction(ctx context.Context, path string, node strin
 	if !ok {
 		return InstanceActionResult{}, fmt.Errorf("OpenSVC daemon client does not support POST requests")
 	}
-	instance, err := s.refuseInstanceAction(ctx, reference, node, action, options)
+	instance, err := s.refuseInstanceAction(ctx, reference, node, action)
 	if err != nil {
 		return InstanceActionResult{}, err
 	}
@@ -297,13 +288,11 @@ func instanceActionQuery(action InstanceAction, options InstanceActionOptions) (
 }
 
 // refuseInstanceAction reads the instances of the object: the one of the
-// node must exist. The daemon starts an instance of a failover service while
-// another runs on a peer, which would run it twice, on the same shared
-// storage: a start or a restart is refused when another instance is up or
-// warn. The daemon stops an instance up, then destroys its data, on an
-// unprovision: it is refused when the instance is up or warn, unless it only
-// records the state, which touches nothing.
-func (s *Service) refuseInstanceAction(ctx context.Context, reference ClusterObjectReference, node string, action InstanceAction, options InstanceActionOptions) (ObjectInstanceStatus, error) {
+// node must exist. What the instance runs, or the others, is the daemon's to
+// judge: it stops an instance up before it unprovisions it, starts an
+// instance of a failover service while another runs on a peer, and runs a
+// shutdown the orchestration undoes.
+func (s *Service) refuseInstanceAction(ctx context.Context, reference ClusterObjectReference, node string, action InstanceAction) (ObjectInstanceStatus, error) {
 	instances, err := s.ListObjectInstances(ctx, ListObjectInstancesOptions{Path: reference.Path, Limit: maxListObjectInstancesLimit})
 	if err != nil {
 		return ObjectInstanceStatus{}, fmt.Errorf("%s instance %s on %s: read its instances: %w", action, reference.Path, node, err)
@@ -312,57 +301,12 @@ func (s *Service) refuseInstanceAction(ctx context.Context, reference ClusterObj
 	if index < 0 {
 		return ObjectInstanceStatus{}, fmt.Errorf("%s instance %s on %s: the object has no instance on that node, or it is not visible to the caller", action, reference.Path, node)
 	}
-	if instance := instances.Instances[index]; action == InstanceActionUnprovision && !options.StateOnly && (instance.Availability == "up" || instance.Availability == "warn") {
-		return ObjectInstanceStatus{}, fmt.Errorf("unprovision instance %s on %s: the instance is %s: stop it first, stop_instance; the unprovision destroys the data of its disk and fs resources", reference.Path, node, instance.Availability)
-	}
-	if action == InstanceActionShutdown {
-		if err := s.refuseShutdownUnflagged(ctx, reference, node, instances.Instances[index]); err != nil {
-			return ObjectInstanceStatus{}, err
-		}
-	}
-	if action != InstanceActionStart && action != InstanceActionRestart {
-		return instances.Instances[index], nil
-	}
-	status, err := s.GetObjectStatus(ctx, reference.Path)
-	if err != nil {
-		return ObjectInstanceStatus{}, fmt.Errorf("%s instance %s on %s: read its topology: %w", action, reference.Path, node, err)
-	}
-	if status.Topology != "failover" {
-		return instances.Instances[index], nil
-	}
-	for _, instance := range instances.Instances {
-		if instance.Node != node && (instance.Availability == "up" || instance.Availability == "warn") {
-			return ObjectInstanceStatus{}, fmt.Errorf("%s instance %s on %s: the service is failover and its instance on %s is %s: it runs on one node at a time; switch_object moves it", action, reference.Path, node, instance.Node, instance.Availability)
-		}
-	}
 	return instances.Instances[index], nil
 }
 
-// refuseShutdownUnflagged refuses a shutdown the daemon would undo at once.
-// A shutdown, unlike a stop, does not flag the instance stopped: on an
-// object orchestrated ha, the daemon seeing the instance down without the
-// flag starts it again here, or fails over. It is refused unless the object,
-// the instance or the node is frozen, as a drain freezes the node first.
-func (s *Service) refuseShutdownUnflagged(ctx context.Context, reference ClusterObjectReference, node string, instance ObjectInstanceStatus) error {
-	status, err := s.GetObjectStatus(ctx, reference.Path)
-	if err != nil {
-		return fmt.Errorf("shutdown instance %s on %s: read its orchestration: %w", reference.Path, node, err)
-	}
-	if status.Orchestrate != "ha" || status.Frozen == "frozen" || isSetTime(instance.FrozenAt) {
-		return nil
-	}
-	nodeStatus, err := s.GetNodeStatus(ctx, node)
-	if err != nil {
-		return fmt.Errorf("shutdown instance %s on %s: read whether the node is frozen: %w", reference.Path, node, err)
-	}
-	if isSetTime(nodeStatus.Status.FrozenAt) {
-		return nil
-	}
-	return fmt.Errorf("shutdown instance %s on %s: the object is orchestrated ha and neither it nor the node is frozen: a shutdown does not flag the instance stopped, and the daemon would start it again here, or fail over, at once; freeze_instance on %s first, then shutdown_instance again", reference.Path, node, node)
-}
-
-// ClearInstance lifts the failed monitor state of the instance of one exact
-// object on one node, then reads it again for a bounded time.
+// ClearInstance sets idle the monitor state of the instance of one exact
+// object on one node, then, unless it was idle, reads it again for a bounded
+// time.
 func (s *Service) ClearInstance(ctx context.Context, path string, node string) (InstanceClearResult, error) {
 	reference, err := validateInstanceTarget(path, node, "clear", clearInstanceKinds)
 	if err != nil {
@@ -376,19 +320,18 @@ func (s *Service) ClearInstance(ctx context.Context, path string, node string) (
 	if err != nil {
 		return InstanceClearResult{}, fmt.Errorf("clear instance %s on %s: %w", reference.Path, node, err)
 	}
-	switch {
-	case slices.Contains(failedMonitorStates, previous.MonitorState):
-	case previous.MonitorState == "idle":
-		return InstanceClearResult{}, fmt.Errorf("clear instance %s on %s: nothing to clear: its monitor state is idle", reference.Path, node)
-	default:
-		return InstanceClearResult{}, fmt.Errorf("clear instance %s on %s: its monitor state is %q, not a failure: an action is running or ending, and a clear would set the monitor idle under it", reference.Path, node, previous.MonitorState)
-	}
 	endpoint := fmt.Sprintf("/api/node/name/%s/instance/path/%s/%s/%s/clear", node, reference.Namespace, reference.Kind, reference.Name)
 	// The daemon answers 200 with a null body.
 	if err := poster.PostJSON(ctx, endpoint, nil, nil, nil); err != nil {
 		return InstanceClearResult{}, fmt.Errorf("clear instance %s on %s: %w", reference.Path, node, err)
 	}
 	result := InstanceClearResult{Object: reference, Node: node, PreviousState: previous.MonitorState, CurrentState: previous.MonitorState}
+	// The daemon sets the monitor idle whatever its state: an idle one has
+	// nothing to wait for.
+	if previous.MonitorState == "idle" {
+		result.Provenance = s.newProvenance()
+		return result, nil
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, clearInstanceWait)
 	defer cancel()
 	for attempt := 0; !result.Cleared; attempt++ {

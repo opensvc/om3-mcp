@@ -119,10 +119,10 @@ func RegisterNodeActionTools(registrar *Registrar, service *core.Service) error 
 			Name:  "clear_node",
 			Title: "Clear node",
 			Description: "Lift the failed monitor state of one OpenSVC node, freeze failed, unfreeze failed, drain failed or shutdown failed: its daemon sets the node monitor idle. A new drain or freeze lifts a failed state itself: the clear serves when nothing is asked again. " +
-				"The MCP refuses a node whose monitor state is not a failure: idle, nothing to clear; an action running, which the daemon would set idle under it. " +
-				"Returns previous_state and current_state, read again for 10 seconds at most. " +
+				"The daemon sets the monitor idle whatever its state: a node idle has nothing to clear, and one whose action runs is set idle under it. " +
+				"Returns previous_state and current_state, read again for 10 seconds at most unless the state was idle. " +
 				nodeActionRoot,
-			Annotations: actionAnnotations(false, true),
+			Annotations: actionAnnotations(true, true),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input NodeActionInput) (*mcp.CallToolResult, NodeClearOutput, error) {
 			result, err := service.ClearNode(ctx, input.Node)

@@ -213,12 +213,12 @@ are representative and will differ between calls.
 | `delete_object` | No | Yes | `admin` on the object namespace |
 | `unprovision_object` | No | Yes | `admin` on the object namespace |
 | `purge_object` | No | Yes | `admin` on the object namespace |
-| `start_instance` | No | No | `operator` on the object namespace |
+| `start_instance` | No | Yes | `operator` on the object namespace |
 | `stop_instance` | No | Yes | `operator` on the object namespace |
 | `restart_instance` | No | Yes | `operator` on the object namespace |
 | `freeze_instance` | No | No | `operator` on the object namespace |
 | `unfreeze_instance` | No | Yes | `operator` on the object namespace |
-| `clear_instance` | No | No | `operator` on the object namespace |
+| `clear_instance` | No | Yes | `operator` on the object namespace |
 | `unprovision_instance` | No | Yes | `admin` on the object namespace |
 | `mark_instance_unprovisioned` | No | No | `admin` on the object namespace |
 | `run_task` | No | Yes | `admin` on the object namespace |
@@ -230,7 +230,7 @@ are representative and will differ between calls.
 | `unfreeze_node` | No | Yes | `root` |
 | `drain_node` | No | Yes | `root` |
 | `abort_node` | No | No | `root` |
-| `clear_node` | No | No | `root` |
+| `clear_node` | No | Yes | `root` |
 | `refresh_node_capabilities` | No | No | `root` |
 | `refresh_node_hardware` | No | No | `root` |
 | `refresh_node_disks` | No | No | `root` |

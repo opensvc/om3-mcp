@@ -71,7 +71,7 @@ To follow an action, pass its `orchestration_id` to
 | `disable_object` | `POST /api/object/path/<ns>/svc/<name>/disable[?rid=…]` | svc | Yes | Yes |
 | `delete_object` | `POST /api/object/path/<ns>/<kind>/<name>/action/delete` | svc, vol, cfg, sec, usr | Yes | No |
 | `unprovision_object` | `POST /api/object/path/<ns>/<kind>/<name>/action/unprovision` | svc, vol | Yes | Yes |
-| `purge_object` | `POST /api/object/path/<ns>/<kind>/<name>/action/purge` | svc, vol | Yes | No |
+| `purge_object` | `POST /api/object/path/<ns>/<kind>/<name>/action/purge` | svc, vol, cfg, sec, usr | Yes | No |
 
 - `freeze_object` stops the automatic actions of the daemon on the object on
   all its nodes, such as an ha failover or the restart of a degraded monitored
@@ -184,11 +184,11 @@ They require `admin` on the object namespace.
   refused with 409 when a resource enabled again holds a value a resource of
   another object holds on the same node.
 - `delete_object` removes the configuration of the object and the files of
-  every instance. The daemon does not look at what the object runs or holds:
-  the MCP reads its instances first, and refuses when one is not `down` or
-  `n/a`, or, for a svc or a vol, is provisioned, `true` or `mixed`, which
-  would leave the resources mounted, or the storage, held by nothing: a
-  provisioned object is purged, `purge_object`, once stopped. A namespace
+  every instance. The daemon does not look at what the object runs or holds,
+  nor does the MCP: an instance up keeps running, and the provisioned
+  resources of a svc or a vol stay mounted, or the storage, held by nothing:
+  a provisioned object is purged instead, `purge_object`, which unprovisions
+  it first. A namespace
   configuration, `nscfg`, whose deletion touches the namespace, is not
   offered.
 - `unprovision_object` sets the global expect `unprovisioned`. Each instance
@@ -209,16 +209,16 @@ They require `admin` on the object namespace.
   each node; the orchestration ends when the monitors of the instances are
   gone, `get_object_status` then answering not found. A failure leaves
   `purge failed` and the object, partly unprovisioned. The daemon purges a
-  cfg, a sec or a usr by deleting it: the MCP refuses them, pointing to
-  `delete_object`. The description points, before the purge of a vol, to the
+  cfg, a sec or a usr by deleting it, and the MCP sends it as it does the
+  others. The description points, before the purge of a vol, to the
   objects using it: `children` in `list_pool_volumes`, or in
   `get_instance_status` on its node; empty, none does.
 - The daemon looks at nothing before an unprovision or a purge: it stops an
-  instance up, then destroys its data, where an operator expects a service
-  running to be refused. The MCP reads the instances first and refuses when
-  one is `up` or `warn`: `stop_object` first. It does not look at the
-  children: their wait is visible, and the purge of a vol a svc holds is one
-  to see wait. The daemon refuses with 409 an object whose orchestration
+  instance up, then destroys its data. The MCP does not refuse it either:
+  what the object runs is the daemon's to judge, and the confirmation the
+  human's, the tools being destructive. It does not look at the children:
+  their wait is visible, and the purge of a vol a svc holds is one to see
+  wait. The daemon refuses with 409 an object whose orchestration
   runs, and with 408 a monitor busy with an action. The daemon API tags both
   routes for svc and vol, and its handler takes any kind.
 

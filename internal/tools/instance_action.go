@@ -103,10 +103,10 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 			Title: "Start instance",
 			Description: "Start the instance of one OpenSVC svc or vol object on one node, or some of its resources: the daemon of that node runs the start, and lifts the stopped flag of the instance. " +
 				"The standby resources of a passive node, standby=true, are started by start_instance_standby instead, without starting the service there. " +
-				"The MCP refuses to start an instance of a failover service while another of its instances is up or warn: the daemon would run it on two nodes at once; switch_object moves it. " +
+				"The daemon starts an instance of a failover service while another of its instances is up or warn: the service then runs on two nodes at once, on the same storage; switch_object moves it instead. " +
 				"On a flex service above its target number of instances, the daemon stops a non-leader instance in return. The daemon refuses with 403 a start beyond the claims of the namespace. " +
 				instanceActionFollowUp,
-			Annotations: actionAnnotations(false, true),
+			Annotations: actionAnnotations(true, true),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input StartInstanceInput) (*mcp.CallToolResult, InstanceActionOutput, error) {
 			return run(ctx, input.Path, input.Node, core.InstanceActionStart, core.InstanceActionOptions{Rids: input.Rids, DisableRollback: input.DisableRollback, ConfigUpdatedAt: input.ConfigUpdatedAt}, input.WaitSeconds)
@@ -138,7 +138,7 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 			Name:  "restart_instance",
 			Title: "Restart instance",
 			Description: "Restart the instance of one OpenSVC svc or vol object on one node, or some of its resources: the daemon of that node stops then starts it, which interrupts the service on that node, and starts an instance that was down. " +
-				"The MCP refuses to restart an instance of a failover service while another of its instances is up or warn, as for start_instance. " +
+				"The daemon restarts an instance of a failover service while another of its instances is up or warn, which then runs it on two nodes at once, as for start_instance. " +
 				instanceActionFollowUp,
 			Annotations: actionAnnotations(true, false),
 		},
@@ -158,7 +158,7 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 				"To record as unprovisioned resources a sysadmin freed by hand, touching nothing, call mark_instance_unprovisioned instead. " +
 				"The daemon of that node stops then unprovisions them, triggers included, outside of the orchestration of the object. " +
 				"Without leader, the resources the instances share are left; with leader, they are unprovisioned too, which the other instances lose: unprovision_object unprovisions every node in order. " +
-				"The daemon does not look at what the instance runs: the MCP refuses an instance up or warn; stop it first, stop_instance. A resource with unprovision=false fails the action. " +
+				"The daemon does not look at what the instance runs: an instance up or warn is stopped, then its data destroyed. A resource with unprovision=false fails the action. " +
 				instanceExecutionFollowUp + "Requires admin on the object namespace.",
 			Annotations: actionAnnotations(true, true),
 		},
@@ -175,7 +175,7 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 			Title: "Mark instance unprovisioned",
 			Description: "Record the resources of the instance of one OpenSVC svc or vol object on one node, or some of them, as unprovisioned, touching nothing: for a sysadmin who freed them by hand, such as a logical volume removed or a filesystem destroyed. " +
 				"The resources still there are then orphaned: nothing frees them later, and a disk or a filesystem may outlive the object. The record is undone by provisioning again, provision_object, with adopt for resources still there. To unprovision for real, destroying the data, unprovision_instance. " +
-				"Nothing is stopped: the MCP does not refuse an instance up, whose resources keep running, recorded unprovisioned. " +
+				"Nothing is stopped: an instance up keeps its resources running, recorded unprovisioned. " +
 				instanceExecutionFollowUp + "Requires admin on the object namespace.",
 			Annotations: actionAnnotations(false, true),
 		},
@@ -225,7 +225,7 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 			Name:  "shutdown_instance",
 			Title: "Shutdown instance",
 			Description: "Shut down the instance of one OpenSVC svc or vol object on one node, or some of its resources, as before the shutdown of the node: the daemon of that node stops every resource, the standby ones a stop leaves up too, interrupts the data syncs, and runs the pre and post shutdown triggers. " +
-				"It does not flag the instance stopped: on an object orchestrated ha, the daemon would start it again here, or fail over, at once. The MCP refuses it there unless the object, the instance or the node is frozen: freeze_instance on that node first, then shutdown_instance again. Without rids, it also lifts the stopped flag of the resources. " +
+				"It does not flag the instance stopped: on an object orchestrated ha, the daemon would start it again here, or fail over, at once. Unless the object, the instance or the node is frozen, freeze_instance on that node first. Without rids, it also lifts the stopped flag of the resources. " +
 				instanceActionFollowUp,
 			Annotations: actionAnnotations(true, true),
 		},
@@ -310,9 +310,9 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 			Title: "Clear instance",
 			Description: "Lift the failed monitor state of the instance of one OpenSVC object on one node, such as start failed, which holds the orchestration of that instance: the daemon sets its monitor idle. The resources are left as they are. " +
 				"The daemon lifts a start failed itself when the object becomes up on another node: the clear serves when the object stays down. " +
-				"The MCP refuses an instance whose monitor state is not a failure: idle, nothing to clear; an action running, which the daemon would set idle under it. " +
-				"Returns previous_state and current_state, read again for 10 seconds at most. Requires operator access on the object namespace.",
-			Annotations: actionAnnotations(false, true),
+				"The daemon sets the monitor idle whatever its state: an instance idle has nothing to clear, and one whose action runs is set idle under it. " +
+				"Returns previous_state and current_state, read again for 10 seconds at most unless the state was idle. Requires operator access on the object namespace.",
+			Annotations: actionAnnotations(true, true),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ClearInstanceInput) (*mcp.CallToolResult, InstanceClearOutput, error) {
 			result, err := service.ClearInstance(ctx, input.Path, input.Node)

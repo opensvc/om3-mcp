@@ -40,7 +40,7 @@ const lifecycleFollowUp = "Returns as soon as the daemon queued the orchestratio
 // shared by unprovision_object and purge_object.
 const unprovisionEffect = "Each instance stops then unprovisions its resources, pre and post unprovision triggers included, which destroys the data the disk and fs resources hold: filesystems, logical volumes, volume groups. The non-leader instances go first, then the leader of the placement unprovisions the resources they share. " +
 	"The vol objects a svc uses are released, not unprovisioned: they keep their data. Each instance first waits for the objects depending on it to be down, without a time limit: list_daemon_orchestrations shows the wait. " +
-	"The daemon does not look at what the object runs: the MCP refuses an object an instance of which is up or warn; stop it first, stop_object. " +
+	"The daemon does not look at what the object runs: an instance up or warn is stopped, then its data destroyed. " +
 	"A resource with unprovision=false fails the instance; a failure leaves its monitor state failed, which clear_instance lifts. The daemon refuses with 409 an object whose orchestration runs. "
 
 // RegisterObjectLifecycleTools registers the tools of the lifecycle of an
@@ -116,7 +116,7 @@ func RegisterObjectLifecycleTools(registrar *Registrar, service *core.Service) e
 			Name:  "delete_object",
 			Title: "Delete object",
 			Description: "Delete one OpenSVC svc, vol, cfg, sec or usr object: the daemon removes its configuration and the files of every instance. " +
-				"The daemon does not look at what the object runs or holds: the MCP refuses to delete an object an instance of which is not down, or, for a svc or a vol, holds provisioned resources, which would stay mounted, or the storage held by nothing. A provisioned object is purged, purge_object, once stopped. " +
+				"The daemon does not look at what the object runs or holds: an instance up keeps running, and the resources provisioned of a svc or a vol stay mounted, or their storage held by nothing. A provisioned object is purged instead, purge_object, which unprovisions it first. " +
 				"An object deleted is gone: a second delete is refused. " +
 				lifecycleFollowUp,
 			Annotations: actionAnnotations(true, false),
@@ -157,9 +157,9 @@ func RegisterObjectLifecycleTools(registrar *Registrar, service *core.Service) e
 		&mcp.Tool{
 			Name:  "purge_object",
 			Title: "Purge object",
-			Description: "Purge one OpenSVC svc or vol object: the daemon unprovisions it on every node, then deletes it, its configuration and the files of every instance. This is how a provisioned object is removed, only when the removal of the object is asked: to free the storage of one node, unprovision_instance; of every node, the object kept, unprovision_object. delete_object removes an object holding nothing. The orchestration ends when the object is gone: get_object_status then answers it is not found. " +
+			Description: "Purge one OpenSVC svc, vol, cfg, sec or usr object: the daemon unprovisions it on every node, then deletes it, its configuration and the files of every instance. This is how a provisioned object is removed, only when the removal of the object is asked: to free the storage of one node, unprovision_instance; of every node, the object kept, unprovision_object. delete_object removes an object holding nothing. The orchestration ends when the object is gone: get_object_status then answers it is not found. " +
 				unprovisionEffect +
-				"A purge that fails leaves the object, partly unprovisioned. A cfg, sec or usr holds nothing to unprovision: it is removed with delete_object. " +
+				"A purge that fails leaves the object, partly unprovisioned. A cfg, sec or usr holds nothing to unprovision: the daemon deletes it, as delete_object does. " +
 				"Before purging a vol, list_pool_volumes tells the objects using it, children, or get_instance_status on its node: empty children, no object uses it. " +
 				lifecycleFollowUp,
 			Annotations: actionAnnotations(true, false),
