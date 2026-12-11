@@ -328,8 +328,9 @@ func newToolsHandler(api core.JSONGetter, catalog *clusterconfig.Catalog, router
 		middlewares = append(middlewares, auditContentReads)
 	}
 	// Inside the audit, which reads the caller from a context it has not
-	// cancelled yet: each call ends with its HTTP request.
-	middlewares = append(middlewares, cancelWithRequest)
+	// cancelled yet: each call ends with its HTTP request. An argument sent
+	// as null is read as not sent, before the schema of the tool.
+	middlewares = append(middlewares, cancelWithRequest, tools.OmitNullArguments)
 	if limiter != nil {
 		middlewares = append(middlewares, limitToolCalls(limiter))
 	}
