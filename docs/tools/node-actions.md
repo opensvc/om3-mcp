@@ -148,7 +148,12 @@ for it as the freeze does: `completed`, `state`, `exit_code`, `error`, and
   LUN shows in `list_node_disks` once `refresh_node_disks` rebuilt the cache.
 - `dequeue_node_actions` runs `om node dequeue`: the node reads its queue on
   the collector, acknowledges it, then runs each entry as `om node <args>` or
-  `om svc -s <service> <args>` and sends back their results. The queue may
+  `om svc -s <service> <args>` and sends back their results.
+  Since v3.0.1, a node whose `collector.actions` is not `true`, the default,
+  runs none of them: it takes them off the queue all the same, and sends back
+  each as failed, refused. The keyword is read in the cluster configuration
+  and in the one of the node, which wins. A daemon before v3.0.1 runs them
+  whatever the configuration. The queue may
   hold any command an administrator of the collector queued, service actions
   and array disk creations among them, and the MCP does not read it before:
   `list_node_actions` of oc3-mcp reads it. Destructive, not idempotent. A
