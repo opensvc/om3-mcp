@@ -224,7 +224,7 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 		&mcp.Tool{
 			Name:  "shutdown_instance",
 			Title: "Shutdown instance",
-			Description: "Shut down the instance of one OpenSVC svc or vol object on one node, or some of its resources, as before the shutdown of the node: the daemon of that node stops every resource, the standby ones a stop leaves up too, interrupts the data syncs, and runs the pre and post shutdown triggers. " +
+			Description: "Shut down the instance of one OpenSVC svc or vol object on one node, or some of its resources, as before the shutdown of the node: the daemon of that node stops every resource, the standby ones a stop leaves up too, and interrupts the data syncs. As of v3.0.3, it runs the stop triggers, those of the resources, and those of DEFAULT once around them; a blocking one that fails fails the shutdown. A daemon before runs no trigger. " +
 				"It does not flag the instance stopped: on an object orchestrated ha, the daemon would start it again here, or fail over, at once. Unless the object, the instance or the node is frozen, freeze_instance on that node first. Without rids, it also lifts the stopped flag of the resources. " +
 				instanceActionFollowUp,
 			Annotations: actionAnnotations(true, true),

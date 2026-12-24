@@ -265,8 +265,8 @@ serving the zones of the cluster to the nameserver of the node:
 |---|---|
 | `refreshed_at` | When the zones of the node first held every instance of the node since the daemon started, or `node.rejoin_grace_period` elapsed; empty until then |
 | `completed_at` | When the zones were first complete since the daemon started: refreshed, every peer refreshed or known from the records the daemon saved, and the nameserver of the node asked once, which may outlast `node.rejoin_grace_period`. The daemon serves them from then on, on `primary` when it is not empty; empty until then |
-| `primary` | The address the daemon bound to serve the zones on, such as `127.0.0.1:953`: it refuses every query there while `completed_at` is empty. Empty when the port could not be bound, `primary_error` saying why, or when `listener.dns_port` is negative, no nameserver being served, with no error |
-| `primary_error` | Why the daemon could not bind the port, as an address already in use, or, bound, that its port is not privileged, so any user of the node may bind it while the daemon is down; at most 512 code points, a cut one ending with `…`; absent otherwise |
+| `primary` | The address the daemon bound to serve the zones on, such as `127.0.0.1:335`, its port 953 by default before v3.0.1: it refuses every query there while `completed_at` is empty. Empty when the daemon does not serve them, `primary_error` saying why; before v3.0.1, a negative `listener.dns_port`, or a `cluster.dns` naming no nameserver, gives no error |
+| `primary_error` | Why the daemon does not serve the zones, as its port already in use, or, as of v3.0.1, `cluster.dns` naming no nameserver or `listener.dns_port` negative, both a choice of the configuration, or, serving them, that its port is not privileged, so any user of the node may bind it while the daemon is down; at most 512 code points, a cut one ending with `…`; absent otherwise |
 
 The daemon publishes the two times as the zero time until then, which the
 tool gives empty. The cluster status is the one of the daemon answering,

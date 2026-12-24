@@ -166,7 +166,7 @@ type ClusterStatusObject struct {
 	PlacementPolicy  string   `json:"placement_policy" jsonschema:"the placement policy reported by OpenSVC"`
 	Orchestrate      string   `json:"orchestrate" jsonschema:"the orchestration mode reported by OpenSVC"`
 	Topology         string   `json:"topology" jsonschema:"the topology reported by OpenSVC"`
-	Priority         int      `json:"priority" jsonschema:"the orchestration priority reported by OpenSVC"`
+	Priority         int      `json:"priority" jsonschema:"the orchestration priority reported by OpenSVC, a smaller one served first; as of v3.0.3, the actions of an object of a negative one run at once, whatever node.max_parallel says"`
 	UpInstancesCount int      `json:"up_instances_count" jsonschema:"the aggregate number of up instances reported by OpenSVC"`
 	Scope            []string `json:"scope" jsonschema:"the sorted node names in the object scope"`
 	UpdatedAt        string   `json:"updated_at" jsonschema:"the last object status update timestamp reported by OpenSVC"`

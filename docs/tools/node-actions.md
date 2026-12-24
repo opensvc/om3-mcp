@@ -68,7 +68,9 @@ before the call.
   the daemon answers the `orchestration_id`, or 409 for a drain already
   asked. The monitor freezes the node when it is not, then runs
   `om '*/svc/*' instance shutdown` on its local instances, standby resources
-  included, skipped when it holds no svc. The shutdown does not mark the
+  included, skipped when it holds no svc. As of v3.0.3, the shutdowns run the
+  stop triggers, a blocking one that fails failing the shutdown of its
+  instance. The shutdown does not mark the
   instances stopped: an ha service moves to another node while this one is
   frozen; a service orchestrated `no` or `start` stays down, even after the
   unfreeze. The node stays frozen: `unfreeze_node` is the next step. The MCP

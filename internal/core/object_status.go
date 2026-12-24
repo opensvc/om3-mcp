@@ -21,7 +21,7 @@ type ObjectStatus struct {
 	PlacementPolicy  string                 `json:"placement_policy,omitempty" jsonschema:"the configured object placement policy"`
 	Orchestrate      string                 `json:"orchestrate,omitempty" jsonschema:"the configured object orchestration mode"`
 	Topology         string                 `json:"topology,omitempty" jsonschema:"the configured object topology"`
-	Priority         int                    `json:"priority" jsonschema:"the object orchestration priority"`
+	Priority         int                    `json:"priority" jsonschema:"the object orchestration priority, a smaller one served first; as of v3.0.3, the actions of an object of a negative one run at once, whatever node.max_parallel says"`
 	Scope            []string               `json:"scope" jsonschema:"the sorted node names in the object scope"`
 	UpdatedAt        string                 `json:"updated_at" jsonschema:"the last object status update timestamp reported by OpenSVC; use it to assess freshness"`
 	UpInstancesCount int                    `json:"up_instances_count" jsonschema:"the aggregate number of up instances reported by OpenSVC"`
