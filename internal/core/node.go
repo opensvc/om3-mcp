@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -203,7 +202,7 @@ type NodeLogEntry struct {
 	Level            string `json:"level,omitempty" jsonschema:"the OpenSVC log level when provided"`
 	Priority         string `json:"priority,omitempty" jsonschema:"the journald syslog priority when provided; 0 is most severe and 7 is debug"`
 	Message          string `json:"message" jsonschema:"the bounded log message without raw journald metadata"`
-	MessageTruncated bool   `json:"message_truncated" jsonschema:"whether this log message was shortened by MCP output bounds"`
+	MessageTruncated bool   `json:"message_truncated" jsonschema:"whether this log message was shortened by MCP output bounds, or left out by the journal, being of more than 4096 bytes"`
 	Component        string `json:"component,omitempty" jsonschema:"the OpenSVC package or component that emitted the entry"`
 	SystemdUnit      string `json:"systemd_unit,omitempty" jsonschema:"the systemd unit recorded by journald when present"`
 	ObjectPath       string `json:"object_path,omitempty" jsonschema:"the related OpenSVC object path when present"`
@@ -706,7 +705,8 @@ func validateNodeLogIDs(options GetNodeLogsOptions) (NodeLogIDs, error) {
 
 func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent string, expectedIDs NodeLogIDs, env []string) (NodeLogEntry, error) {
 	var envelope daemonNodeLogEnvelope
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	leftOut, err := decodeJournalEntry(data, &envelope)
+	if err != nil {
 		return NodeLogEntry{}, fmt.Errorf("decode node log envelope: %w", err)
 	}
 	payload, err := envelope.daemonInstanceLogEnvelope.payload()
@@ -729,6 +729,10 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 		}
 	}
 	message := normalizeInstanceLogText(maskEnvValues(maskGivenEnv(payload.Message, env)))
+	leftOut = leftOut && message == ""
+	if leftOut {
+		message = logMessageLeftOut
+	}
 	if message == "" {
 		return NodeLogEntry{}, fmt.Errorf("node log entry has no message")
 	}
@@ -739,19 +743,20 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 		}
 	}
 	return NodeLogEntry{
-		Timestamp:       boundInstanceLogField(timestamp),
-		Level:           strings.ToLower(boundInstanceLogField(payload.Level)),
-		Priority:        boundInstanceLogField(envelope.Priority),
-		Message:         message,
-		Component:       boundInstanceLogField(payload.Component),
-		SystemdUnit:     boundInstanceLogField(envelope.SystemdUnit),
-		ObjectPath:      boundInstanceLogField(payload.Object),
-		ResourceID:      boundInstanceLogField(payload.ResourceID),
-		SessionID:       boundInstanceLogField(payload.SessionID),
-		ExecID:          boundInstanceLogField(payload.ExecID),
-		EventID:         boundInstanceLogField(payload.EventID),
-		RequestID:       boundInstanceLogField(payload.RequestID),
-		OrchestrationID: boundInstanceLogField(payload.OrchestrationID),
+		Timestamp:        boundInstanceLogField(timestamp),
+		Level:            strings.ToLower(boundInstanceLogField(payload.Level)),
+		Priority:         boundInstanceLogField(envelope.Priority),
+		Message:          message,
+		MessageTruncated: leftOut,
+		Component:        boundInstanceLogField(payload.Component),
+		SystemdUnit:      boundInstanceLogField(envelope.SystemdUnit),
+		ObjectPath:       boundInstanceLogField(payload.Object),
+		ResourceID:       boundInstanceLogField(payload.ResourceID),
+		SessionID:        boundInstanceLogField(payload.SessionID),
+		ExecID:           boundInstanceLogField(payload.ExecID),
+		EventID:          boundInstanceLogField(payload.EventID),
+		RequestID:        boundInstanceLogField(payload.RequestID),
+		OrchestrationID:  boundInstanceLogField(payload.OrchestrationID),
 	}, nil
 }
 
@@ -767,9 +772,9 @@ func boundNodeLogEntries(entries []NodeLogEntry) ([]NodeLogEntry, bool) {
 		entry := entries[index]
 		message, shortened, used := boundInstanceLogMessage(entry.Message, remaining)
 		entry.Message = message
-		entry.MessageTruncated = shortened
+		entry.MessageTruncated = entry.MessageTruncated || shortened
 		remaining -= used
-		truncated = truncated || shortened
+		truncated = truncated || entry.MessageTruncated
 		selected = append(selected, entry)
 	}
 	slices.Reverse(selected)

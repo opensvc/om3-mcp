@@ -1300,7 +1300,11 @@ payload has no timestamp.
 
 Messages are limited to 2,048 Unicode code points each and 64 Ki code points
 across the response. Other fields are limited to 255 code points. Control and
-formatting characters are normalized. Raw journald metadata such as machine
+formatting characters are normalized. The journal gives a line holding a
+control character, or bytes that are no text, as its bytes, which the MCP reads
+as a text, and none of a line of more than 4096 bytes: such an entry keeps its
+time and its fields, its `message` saying so and `message_truncated` true. Raw
+journald metadata such as machine
 identifiers, command lines, and user IDs is omitted. `truncated` reports older
 entries omitted by the requested line limit or message content shortened by
 these bounds. Invalid inputs, malformed SSE or JSON, unexpected node,
