@@ -7,18 +7,20 @@ import (
 )
 
 // The API 5.0.0 of om3 names in the singular the maps its answers hold:
-// resource, instance, child, parent, subset, claim, charge and hold. The
-// daemons of the releases before answer them in the plural. The MCP reads
-// both, and keeps the plural in what it gives.
+// resource, instance, child, parent, subset, claim, charge, hold, arbitrator
+// and peer. The daemons of the releases before answer them in the plural. The
+// MCP reads both, and keeps the plural in what it gives.
 var singularKeys = map[string]string{
-	"resources": "resource",
-	"instances": "instance",
-	"children":  "child",
-	"parents":   "parent",
-	"subsets":   "subset",
-	"claims":    "claim",
-	"charges":   "charge",
-	"holds":     "hold",
+	"resources":   "resource",
+	"instances":   "instance",
+	"children":    "child",
+	"parents":     "parent",
+	"subsets":     "subset",
+	"claims":      "claim",
+	"charges":     "charge",
+	"holds":       "hold",
+	"arbitrators": "arbitrator",
+	"peers":       "peer",
 }
 
 // withPluralKeys gives the JSON object data with the singular key of each

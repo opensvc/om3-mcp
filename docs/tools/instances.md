@@ -443,7 +443,9 @@ Accept: text/event-stream
 OpenSVC uses Server-Sent Events for this endpoint even when `follow=false`.
 Each historical journal record is delivered as one finite SSE `log` event. The
 MCP consumes the stream to EOF and returns ordinary structured JSON; it does
-not follow, reconnect, or expose SSE envelopes.
+not follow, reconnect, or expose SSE envelopes. A line the journal gives as
+bytes, or leaves out for its length, is read as by
+[`get_node_logs`](node.md#get_node_logs).
 
 The request reads journal records available when the call starts. It does not
 run resource drivers, refresh instance status, or change daemon state. The tool

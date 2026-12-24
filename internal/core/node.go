@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -142,8 +141,10 @@ type NodeNameList struct {
 
 type NodeReportedStatus struct {
 	AgentVersion string `json:"agent_version" jsonschema:"the OpenSVC agent version reported by this node"`
-	APIVersion   int    `json:"api_version" jsonschema:"the node daemon API compatibility version"`
-	Compat       int    `json:"compat_version" jsonschema:"the node daemon compatibility version"`
+	APIVersion   string `json:"api_version" jsonschema:"the version of the API its daemon serves, such as 5.0.1; a plain number from daemons before v3.0.0-rc77"`
+	Compat       int    `json:"compat_version" jsonschema:"the level of the configurations its agent reads"`
+	DataCompat   int    `json:"data_compat,omitempty" jsonschema:"the level of the format of the data its daemon exchanges with the others; absent when not known, or from daemons before v3.0.0-rc79"`
+	DataIgnored  bool   `json:"data_ignored,omitempty" jsonschema:"true when the daemon answering, provenance.served_by, ignores the data of this node, of another level than its own, as during an upgrade across levels: what it gives of the node, its agent_version, its status and its instances, may be old or empty; absent otherwise"`
 	IsLeader     bool   `json:"is_leader" jsonschema:"whether the node reports itself as cluster leader"`
 	IsOverloaded bool   `json:"is_overloaded" jsonschema:"whether the node reports overload"`
 	BootedAt     string `json:"booted_at" jsonschema:"the node boot timestamp reported by OpenSVC"`
@@ -181,6 +182,8 @@ type GetNodeLogsOptions struct {
 	ExecID          string
 	SessionID       string
 	OrchestrationID string
+	// env are the variables given to the run whose journal is read, masked.
+	env []string
 }
 
 type NodeLogList struct {
@@ -199,7 +202,7 @@ type NodeLogEntry struct {
 	Level            string `json:"level,omitempty" jsonschema:"the OpenSVC log level when provided"`
 	Priority         string `json:"priority,omitempty" jsonschema:"the journald syslog priority when provided; 0 is most severe and 7 is debug"`
 	Message          string `json:"message" jsonschema:"the bounded log message without raw journald metadata"`
-	MessageTruncated bool   `json:"message_truncated" jsonschema:"whether this log message was shortened by MCP output bounds"`
+	MessageTruncated bool   `json:"message_truncated" jsonschema:"whether this log message was shortened by MCP output bounds, or left out by the journal, being of more than 4096 bytes"`
 	Component        string `json:"component,omitempty" jsonschema:"the OpenSVC package or component that emitted the entry"`
 	SystemdUnit      string `json:"systemd_unit,omitempty" jsonschema:"the systemd unit recorded by journald when present"`
 	ObjectPath       string `json:"object_path,omitempty" jsonschema:"the related OpenSVC object path when present"`
@@ -248,13 +251,17 @@ func (s *Service) ReadNodeStatus(ctx context.Context, nodeName string, instances
 		return NodeStatus{}, fmt.Errorf("node %q is not present in the cluster status: get_cluster_status lists the nodes of the cluster", nodeName)
 	}
 
+	agent := agentOf(node.Agent, node.Status)
+	dataCompat, dataIgnored := nodeData(clusterStatus, nodeName)
 	result := NodeStatus{
 		Node:       nodeName,
 		Membership: nodeMembershipFacts(nodeName, clusterStatus.Cluster.Config.Nodes),
 		Status: NodeReportedStatus{
-			AgentVersion: node.Status.Agent,
-			APIVersion:   node.Status.API,
-			Compat:       node.Status.Compat,
+			AgentVersion: agent.Version,
+			APIVersion:   agent.API,
+			Compat:       agent.ConfigCompat,
+			DataCompat:   dataCompat,
+			DataIgnored:  dataIgnored,
 			IsLeader:     node.Status.IsLeader,
 			IsOverloaded: node.Status.IsOverloaded,
 			BootedAt:     node.Status.BootedAt,
@@ -615,7 +622,7 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		if event != "" && event != "log" {
 			return fmt.Errorf("unexpected node log SSE event %q", event)
 		}
-		entry, err := parseNodeLogEntry(data, node, component, ids)
+		entry, err := parseNodeLogEntry(data, node, component, ids, options.env)
 		if err != nil {
 			return err
 		}
@@ -696,9 +703,10 @@ func validateNodeLogIDs(options GetNodeLogsOptions) (NodeLogIDs, error) {
 	return ids, nil
 }
 
-func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent string, expectedIDs NodeLogIDs) (NodeLogEntry, error) {
+func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent string, expectedIDs NodeLogIDs, env []string) (NodeLogEntry, error) {
 	var envelope daemonNodeLogEnvelope
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	leftOut, err := decodeJournalEntry(data, &envelope)
+	if err != nil {
 		return NodeLogEntry{}, fmt.Errorf("decode node log envelope: %w", err)
 	}
 	payload, err := envelope.daemonInstanceLogEnvelope.payload()
@@ -720,7 +728,11 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 			return NodeLogEntry{}, fmt.Errorf("node log returned unexpected %s id %q", name, boundInstanceLogField(ids[1]))
 		}
 	}
-	message := normalizeInstanceLogText(payload.Message)
+	message := normalizeInstanceLogText(maskEnvValues(maskGivenEnv(payload.Message, env)))
+	leftOut = leftOut && message == ""
+	if leftOut {
+		message = logMessageLeftOut
+	}
 	if message == "" {
 		return NodeLogEntry{}, fmt.Errorf("node log entry has no message")
 	}
@@ -731,19 +743,20 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 		}
 	}
 	return NodeLogEntry{
-		Timestamp:       boundInstanceLogField(timestamp),
-		Level:           strings.ToLower(boundInstanceLogField(payload.Level)),
-		Priority:        boundInstanceLogField(envelope.Priority),
-		Message:         message,
-		Component:       boundInstanceLogField(payload.Component),
-		SystemdUnit:     boundInstanceLogField(envelope.SystemdUnit),
-		ObjectPath:      boundInstanceLogField(payload.Object),
-		ResourceID:      boundInstanceLogField(payload.ResourceID),
-		SessionID:       boundInstanceLogField(payload.SessionID),
-		ExecID:          boundInstanceLogField(payload.ExecID),
-		EventID:         boundInstanceLogField(payload.EventID),
-		RequestID:       boundInstanceLogField(payload.RequestID),
-		OrchestrationID: boundInstanceLogField(payload.OrchestrationID),
+		Timestamp:        boundInstanceLogField(timestamp),
+		Level:            strings.ToLower(boundInstanceLogField(payload.Level)),
+		Priority:         boundInstanceLogField(envelope.Priority),
+		Message:          message,
+		MessageTruncated: leftOut,
+		Component:        boundInstanceLogField(payload.Component),
+		SystemdUnit:      boundInstanceLogField(envelope.SystemdUnit),
+		ObjectPath:       boundInstanceLogField(payload.Object),
+		ResourceID:       boundInstanceLogField(payload.ResourceID),
+		SessionID:        boundInstanceLogField(payload.SessionID),
+		ExecID:           boundInstanceLogField(payload.ExecID),
+		EventID:          boundInstanceLogField(payload.EventID),
+		RequestID:        boundInstanceLogField(payload.RequestID),
+		OrchestrationID:  boundInstanceLogField(payload.OrchestrationID),
 	}, nil
 }
 
@@ -759,9 +772,9 @@ func boundNodeLogEntries(entries []NodeLogEntry) ([]NodeLogEntry, bool) {
 		entry := entries[index]
 		message, shortened, used := boundInstanceLogMessage(entry.Message, remaining)
 		entry.Message = message
-		entry.MessageTruncated = shortened
+		entry.MessageTruncated = entry.MessageTruncated || shortened
 		remaining -= used
-		truncated = truncated || shortened
+		truncated = truncated || entry.MessageTruncated
 		selected = append(selected, entry)
 	}
 	slices.Reverse(selected)

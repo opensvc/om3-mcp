@@ -37,7 +37,7 @@ func (c *Client) GetText(ctx context.Context, path string, query url.Values) ([]
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return nil, requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -91,7 +91,7 @@ func (c *Client) GetNoContent(ctx context.Context, path string, query url.Values
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -120,7 +120,7 @@ func (c *Client) GetFile(ctx context.Context, path string, query url.Values) ([]
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return nil, requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -158,7 +158,7 @@ func (c *Client) GetBlob(ctx context.Context, path string, query url.Values) ([]
 	request.Header.Set("Accept", "*/*")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return nil, "", false, fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return nil, "", false, requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -199,7 +199,7 @@ func (c *Client) GetStream(ctx context.Context, path string, query url.Values, c
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -248,7 +248,7 @@ func (c *Client) doJSON(ctx context.Context, method string, path string, query u
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return requestError(path, err)
 	}
 	defer response.Body.Close()
 
@@ -303,7 +303,7 @@ func (c *Client) patch(ctx context.Context, path string, query url.Values, paylo
 	}
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return nil, requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -331,7 +331,7 @@ func (c *Client) PostFile(ctx context.Context, path string, query url.Values, bo
 	request.Header.Set("Content-Type", "application/octet-stream")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return nil, requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -396,7 +396,7 @@ func (c *Client) PostJSONWithHeader(ctx context.Context, path string, query url.
 	}
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return nil, requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {

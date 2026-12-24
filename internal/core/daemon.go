@@ -273,6 +273,8 @@ type clusterHeartbeatLastMessage struct {
 	From        string `json:"from"`
 	PatchLength int    `json:"patch_length"`
 	Type        string `json:"type"`
+	DataCompat  int    `json:"data_compat"`
+	IsIgnored   bool   `json:"is_ignored"`
 }
 
 type clusterHeartbeatSecretVersion struct {
@@ -291,6 +293,15 @@ type clusterHeartbeatStream struct {
 	Peers        map[string]clusterHeartbeatPeer `json:"peers"`
 }
 
+func (s *clusterHeartbeatStream) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "peers")
+	if err != nil {
+		return err
+	}
+	type plain clusterHeartbeatStream
+	return json.Unmarshal(data, (*plain)(s))
+}
+
 type clusterHeartbeatAlert struct {
 	Message  string `json:"message"`
 	Severity string `json:"severity"`
@@ -307,6 +318,79 @@ type clusterNodeArbitrator struct {
 	URL    string `json:"url"`
 	Status string `json:"status"`
 	Weight int    `json:"weight"`
+}
+
+// clusterNodeAgent is what the agent of a node is, in the agent of the node
+// since v3.0.0-rc81.
+type clusterNodeAgent struct {
+	Version      string `json:"version"`
+	API          string `json:"api"`
+	ConfigCompat int    `json:"config_compat"`
+	DataCompat   int    `json:"data_compat"`
+}
+
+type clusterNodeStatus struct {
+	// Agent, API, APIVersion and Compat are what the agent of the node is,
+	// from the daemons before v3.0.0-rc81: the api a number, api, before
+	// v3.0.0-rc77, the version of its spec, api_version, from it on.
+	Agent        string                           `json:"agent"`
+	API          json.Number                      `json:"api"`
+	APIVersion   string                           `json:"api_version"`
+	Compat       int                              `json:"compat"`
+	Arbitrators  map[string]clusterNodeArbitrator `json:"arbitrators"`
+	Generation   map[string]uint64                `json:"gen"`
+	IsLeader     bool                             `json:"is_leader"`
+	IsOverloaded bool                             `json:"is_overloaded"`
+	BootedAt     string                           `json:"booted_at"`
+	FrozenAt     string                           `json:"frozen_at"`
+	FrozenScope  string                           `json:"frozen_scope"`
+	LeftAt       string                           `json:"left_at"`
+	RejoinedAt   string                           `json:"rejoined_at"`
+}
+
+func (s *clusterNodeStatus) UnmarshalJSON(data []byte) error {
+	data, err := withPluralKeys(data, "arbitrators")
+	if err != nil {
+		return err
+	}
+	type plain clusterNodeStatus
+	return json.Unmarshal(data, (*plain)(s))
+}
+
+// agentOf gives what the agent of a node is, whatever the release of the
+// daemon answering, which gives every node in its own format: the agent of
+// the node, else its status.
+func agentOf(agent clusterNodeAgent, status clusterNodeStatus) clusterNodeAgent {
+	if agent.Version != "" {
+		return agent
+	}
+	api := status.APIVersion
+	if api == "" {
+		api = status.API.String()
+	}
+	return clusterNodeAgent{Version: status.Agent, API: api, ConfigCompat: status.Compat, DataCompat: agent.DataCompat}
+}
+
+// nodeData gives the level of the data format of a node, 0 when not told, and
+// whether the daemon answering ignores its data, being of another level: what
+// it gives of the node is then what it last read of it, or nothing. The
+// messages the daemon answering receives say it, not the ones of the node.
+func nodeData(status clusterStatusResponse, name string) (compat int, ignored bool) {
+	compat = status.Cluster.Node[name].Agent.DataCompat
+	heartbeat := status.Cluster.Node[servedBy(status)].Daemon.Heartbeat
+	if heartbeat == nil {
+		return compat, false
+	}
+	for _, message := range heartbeat.LastMessages {
+		if message.From != name {
+			continue
+		}
+		if message.DataCompat != 0 {
+			compat = message.DataCompat
+		}
+		return compat, message.IsIgnored
+	}
+	return compat, false
 }
 
 // clusterResourceStatus is what get_node_status reads of the status of a
@@ -352,22 +436,10 @@ type clusterStatusResponse struct {
 			IsFrozen     bool `json:"is_frozen"`
 		} `json:"status"`
 		Node map[string]struct {
-			Config *clusterNodeConfig `json:"config"`
-			Stats  *clusterNodeStats  `json:"stats"`
-			Status struct {
-				Agent        string                           `json:"agent"`
-				API          int                              `json:"api"`
-				Compat       int                              `json:"compat"`
-				Arbitrators  map[string]clusterNodeArbitrator `json:"arbitrators"`
-				Generation   map[string]uint64                `json:"gen"`
-				IsLeader     bool                             `json:"is_leader"`
-				IsOverloaded bool                             `json:"is_overloaded"`
-				BootedAt     string                           `json:"booted_at"`
-				FrozenAt     string                           `json:"frozen_at"`
-				FrozenScope  string                           `json:"frozen_scope"`
-				LeftAt       string                           `json:"left_at"`
-				RejoinedAt   string                           `json:"rejoined_at"`
-			} `json:"status"`
+			Config  *clusterNodeConfig `json:"config"`
+			Stats   *clusterNodeStats  `json:"stats"`
+			Agent   clusterNodeAgent   `json:"agent"`
+			Status  clusterNodeStatus  `json:"status"`
 			Monitor struct {
 				State                 string `json:"state"`
 				StateUpdatedAt        string `json:"state_updated_at"`

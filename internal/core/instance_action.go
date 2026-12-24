@@ -172,7 +172,7 @@ func (s *Service) RunInstanceAction(ctx context.Context, path string, node strin
 		ExecID:    strings.ToLower(accepted.ExecID),
 		Instance:  instance,
 	}
-	outcome, err := s.waitExecution(ctx, node, result.ExecID, wait)
+	outcome, err := s.waitExecution(ctx, node, result.ExecID, options.Env, wait)
 	if err != nil {
 		return InstanceActionResult{}, err
 	}
@@ -299,7 +299,7 @@ func (s *Service) refuseInstanceAction(ctx context.Context, reference ClusterObj
 	}
 	index := slices.IndexFunc(instances.Instances, func(instance ObjectInstanceStatus) bool { return instance.Node == node })
 	if index < 0 {
-		return ObjectInstanceStatus{}, fmt.Errorf("%s instance %s on %s: the object has no instance on that node, or it is not visible to the caller", action, reference.Path, node)
+		return ObjectInstanceStatus{}, fmt.Errorf("%s instance %s on %s: the object has no instance on that node, or it is not visible to the caller, or the daemon answering does not know it, the node being down or its data ignored, data_ignored in get_node_status", action, reference.Path, node)
 	}
 	return instances.Instances[index], nil
 }

@@ -123,7 +123,7 @@ func (s *Service) runNodeExec(ctx context.Context, node string, action string, q
 		SessionID: strings.ToLower(accepted.SessionID),
 		ExecID:    strings.ToLower(accepted.ExecID),
 	}
-	outcome, err := s.waitExecution(ctx, node, result.ExecID, wait)
+	outcome, err := s.waitExecution(ctx, node, result.ExecID, nil, wait)
 	if err != nil {
 		return NodeExecActionResult{}, err
 	}

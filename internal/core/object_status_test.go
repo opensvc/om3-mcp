@@ -188,3 +188,21 @@ func TestObjectStoreLeavesTheCredentialsOfItsURLOut(t *testing.T) {
 		t.Error("an absent block is not absent")
 	}
 }
+
+// An object whose instance runs on a node the daemon answering ignores is
+// told down by the daemon: the node is named.
+func TestObjectStatusNamesTheNodesUnreported(t *testing.T) {
+	for instances, want := range map[string]string{
+		`"n1":{"status":{"avail":"down"}}`:                                "n2",
+		`"n1":{"status":{"avail":"down"}},"n2":{"status":{"avail":"up"}}`: "",
+	} {
+		service := New(&recordingJSONGetter{t: t, path: "/api/object", query: url.Values{"path": {"prod/svc/app"}}, payload: `{"items":[{"meta":{"object":"prod/svc/app"},"data":{"avail":"down","scope":["n2","n1"],"instances":{` + instances + `}}}]}`})
+		status, err := service.GetObjectStatus(context.Background(), "prod/svc/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(status.UnreportedNodes, ","); got != want {
+			t.Errorf("unreported nodes %q, want %q", got, want)
+		}
+	}
+}

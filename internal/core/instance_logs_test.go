@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -196,5 +197,49 @@ func TestGetInstanceLogsReportsTheSessionAndExecutionIDs(t *testing.T) {
 	}
 	if entry := result.Entries[0]; entry.SessionID != "ee34b12e-9f4b-4b39-9fd9-bd01bca40a99" || entry.ExecID != "2fc52a5a-741b-414a-9325-a382bab43282" {
 		t.Fatalf("ids not reported: %+v", entry)
+	}
+}
+
+// A line the journal holds as bytes, or does not give for its length, is an
+// entry as the others: it does not fail the read of the log.
+func TestLogEntriesTheJournalGivesAsBytesOrLeavesOut(t *testing.T) {
+	bytesOf := func(text string) string {
+		codes := make([]int, len(text))
+		for i := range len(text) {
+			codes[i] = int(text[i])
+		}
+		out, _ := json.Marshal(codes)
+		return string(out)
+	}
+	const fields = `,"NODE":"node-a","OBJ_PATH":"prod/svc/app","LEVEL":"info","__REALTIME_TIMESTAMP":"1789732800000000"}`
+	for name, tc := range map[string]struct {
+		event, message string
+		truncated      bool
+	}{
+		// daemon/imon of om3 v3.0.0-rc80 logs a session id as its raw bytes.
+		"message as bytes": {`{"MESSAGE":` + bytesOf("state idle({\xff\x0c\x01M SID})") + `,"JSON":` + strconv.Quote(`{"message":"state idle({\ufffd\fM SID})","level":"warn"}`) + fields, "state idle({\ufffd M SID})", false},
+		"both as bytes":    {`{"MESSAGE":` + bytesOf("run --env A=clear\x7f end") + `,"JSON":` + bytesOf("{\"message\":\"run --env A=clear\x7f end\"}") + fields, "run --env A=xxx end", false},
+		"payload unread":   {`{"MESSAGE":` + bytesOf("a\x1b[1mb") + `,"JSON":` + bytesOf("{\"message\":\"a\x1b") + fields, "a [1mb", false},
+		"left out":         {`{"MESSAGE":null,"JSON":null` + fields, logMessageLeftOut, true},
+		"payload left out": {`{"MESSAGE":"kept","JSON":null` + fields, "kept", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			instance, err := parseInstanceLogEntry([]byte(tc.event), "prod/svc/app", "node-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, truncated := boundInstanceLogEntries([]InstanceLogEntry{instance})
+			if entries[0].Message != tc.message || entries[0].MessageTruncated != tc.truncated || truncated != tc.truncated {
+				t.Errorf("instance log %+v, truncated %t", entries[0], truncated)
+			}
+			node, err := parseNodeLogEntry([]byte(tc.event), "node-a", "", NodeLogIDs{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			nodes, truncated := boundNodeLogEntries([]NodeLogEntry{node})
+			if nodes[0].Message != tc.message || nodes[0].MessageTruncated != tc.truncated || truncated != tc.truncated {
+				t.Errorf("node log %+v, truncated %t", nodes[0], truncated)
+			}
+		})
 	}
 }

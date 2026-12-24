@@ -38,7 +38,7 @@ type InstanceLogEntry struct {
 	Timestamp        string `json:"timestamp" jsonschema:"the timestamp reported by the OpenSVC log payload"`
 	Level            string `json:"level" jsonschema:"the normalized OpenSVC log level"`
 	Message          string `json:"message" jsonschema:"the bounded OpenSVC log message without raw journald metadata"`
-	MessageTruncated bool   `json:"message_truncated" jsonschema:"whether this log message was shortened by MCP output bounds"`
+	MessageTruncated bool   `json:"message_truncated" jsonschema:"whether this log message was shortened by MCP output bounds, or left out by the journal, being of more than 4096 bytes"`
 	Component        string `json:"component,omitempty" jsonschema:"the OpenSVC package or component that emitted the log entry"`
 	ResourceID       string `json:"resource_id,omitempty" jsonschema:"the related OpenSVC resource id when present"`
 	SessionID        string `json:"session_id,omitempty" jsonschema:"the related OpenSVC session id when present"`
@@ -151,9 +151,42 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 	}, nil
 }
 
+// logMessageLeftOut stands for a message the journal does not give, too long.
+const logMessageLeftOut = "(line of more than 4096 bytes, which the journal gives only on the node)"
+
+// decodeJournalEntry decodes an entry the daemon relays as journalctl gives it
+// in JSON, and tells whether its message was left out. A field holding a
+// control character, or bytes that are no text, is an array of its bytes,
+// read here as a text, and one of more than 4096 bytes is null: om logs both,
+// and one such line must not fail the read of the others.
+func decodeJournalEntry(data []byte, envelope any) (bool, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return false, err
+	}
+	binary := false
+	for name, raw := range fields {
+		if raw[0] != '[' {
+			continue
+		}
+		binary = true
+		var text []byte
+		if json.Unmarshal(raw, &text) != nil || name == "JSON" && !json.Valid(text) {
+			delete(fields, name)
+			continue
+		}
+		fields[name], _ = json.Marshal(string(text))
+	}
+	if binary {
+		data, _ = json.Marshal(fields)
+	}
+	return string(fields["MESSAGE"]) == "null", json.Unmarshal(data, envelope)
+}
+
 func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode string) (InstanceLogEntry, error) {
 	var envelope daemonInstanceLogEnvelope
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	leftOut, err := decodeJournalEntry(data, &envelope)
+	if err != nil {
 		return InstanceLogEntry{}, fmt.Errorf("decode instance log envelope: %w", err)
 	}
 	payload, err := envelope.payload()
@@ -166,21 +199,26 @@ func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode stri
 	if payload.Node != "" && payload.Node != expectedNode {
 		return InstanceLogEntry{}, fmt.Errorf("instance log returned unexpected node %q", payload.Node)
 	}
-	payload.Message = normalizeInstanceLogText(payload.Message)
+	payload.Message = normalizeInstanceLogText(maskEnvValues(payload.Message))
+	leftOut = leftOut && payload.Message == ""
+	if leftOut {
+		payload.Message = logMessageLeftOut
+	}
 	if payload.Message == "" {
 		return InstanceLogEntry{}, fmt.Errorf("instance log entry has no message")
 	}
 	return InstanceLogEntry{
-		Timestamp:       boundInstanceLogField(payload.Timestamp),
-		Level:           strings.ToLower(boundInstanceLogField(payload.Level)),
-		Message:         payload.Message,
-		Component:       boundInstanceLogField(payload.Component),
-		ResourceID:      boundInstanceLogField(payload.ResourceID),
-		SessionID:       boundInstanceLogField(payload.SessionID),
-		ExecID:          boundInstanceLogField(payload.ExecID),
-		EventID:         boundInstanceLogField(payload.EventID),
-		RequestID:       boundInstanceLogField(payload.RequestID),
-		OrchestrationID: boundInstanceLogField(payload.OrchestrationID),
+		Timestamp:        boundInstanceLogField(payload.Timestamp),
+		Level:            strings.ToLower(boundInstanceLogField(payload.Level)),
+		Message:          payload.Message,
+		MessageTruncated: leftOut,
+		Component:        boundInstanceLogField(payload.Component),
+		ResourceID:       boundInstanceLogField(payload.ResourceID),
+		SessionID:        boundInstanceLogField(payload.SessionID),
+		ExecID:           boundInstanceLogField(payload.ExecID),
+		EventID:          boundInstanceLogField(payload.EventID),
+		RequestID:        boundInstanceLogField(payload.RequestID),
+		OrchestrationID:  boundInstanceLogField(payload.OrchestrationID),
 	}, nil
 }
 
@@ -262,9 +300,9 @@ func boundInstanceLogEntries(entries []InstanceLogEntry) ([]InstanceLogEntry, bo
 		entry := entries[index]
 		message, messageTruncated, used := boundInstanceLogMessage(entry.Message, remaining)
 		entry.Message = message
-		entry.MessageTruncated = messageTruncated
+		entry.MessageTruncated = entry.MessageTruncated || messageTruncated
 		remaining -= used
-		truncated = truncated || messageTruncated
+		truncated = truncated || entry.MessageTruncated
 		selected = append(selected, entry)
 	}
 	slices.Reverse(selected)
