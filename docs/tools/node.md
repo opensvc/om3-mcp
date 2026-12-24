@@ -1264,11 +1264,21 @@ To read why an execution failed, take its `exec_id` and `node` from
 orchestration may span several nodes, whose journals are read one at a time.
 
 ```text
-GET /api/node/name/<node>/log?follow=false&lines=<lines+1>[&filter=PKG=<component>][&filter=EXEC_ID=<id>][&filter=SESSION_ID=<id>][&filter=ORCHESTRATION_ID=<id>]
+GET /api/node/name/<node>/log?follow=false&lines=<lines+1>[&filter=PKG=<component>][&filter=EXEC_ID=<id>][&filter=SESSION_ID=<id>][&filter=ORCHESTRATION_ID=<id>][&filter=PRIORITY=<0..3|4>...][&paths=<path>]
 Accept: text/event-stream
 ```
 
-Each filter is a journal match; matches on distinct fields must all hold.
+Each filter is a journal match; matches on distinct fields must all hold, and
+the ones on the same field are alternatives.
+
+`min_level` keeps the entries of a level and of the more severe ones: `error`,
+the journald priorities 0 to 3, or `warn`, 0 to 4. No level below is offered:
+nearly every entry is an `info`, and reading a day of them on a node of dev5
+took 14 seconds on 2026-12-24, against 0.2 second from `warn`. `path` keeps the
+entries about one object, even deleted since: those `get_instance_logs` reads,
+with the other filters of this tool and the priority and the unit of each. An
+entry of a lower level, or of another object, fails the read rather than being
+taken for one asked.
 
 The endpoint reads journald entries selected by `_COMM=om`. It does not filter
 by systemd unit: an entry may have `systemd_unit=opensvc-server.service`, or it
@@ -1276,7 +1286,12 @@ may come from another `om` execution. It does not include messages emitted by
 the systemd manager about the service or workload stdout and stderr. OpenSVC
 requires the global `root` grant for this endpoint. From v3.0.0-rc54, a role on a
 namespace reads it too, the daemon leaving out the entries of the other objects,
-of the daemon and of the node: fewer than `lines` may then come back.
+of the daemon and of the node: fewer than `lines` may then come back. It
+leaves them out of the last `lines` of the node: none may come back, `truncated`
+being false, while older ones of the caller exist, so that no error told is not
+no error. With `path`, those of the object only are read. On a namespace where
+the caller has no role, `path` gives no entry, where `get_instance_logs` answers
+403.
 
 | Input | Required | Default | Bounds | Meaning |
 |---|---:|---:|---:|---|
@@ -1286,6 +1301,8 @@ of the daemon and of the node: fewer than `lines` may then come back.
 | `exec_id` | No | — | Canonical UUID | `EXEC_ID` filter |
 | `session_id` | No | — | Canonical UUID | `SESSION_ID` filter |
 | `orchestration_id` | No | — | Canonical UUID | `ORCHESTRATION_ID` filter |
+| `path` | No | — | Exact object path | Entries about this object |
+| `min_level` | No | — | `error` or `warn` | Entries of this level and of the more severe ones |
 | `since`, `until` | No | — | Negative duration, as `-30m`, or RFC 3339 time, at most 64 characters; `until` requires `since`; an hour at most, 24 hours with a filter | Window read, up to now without `until` |
 
 The ids are sent in lower case, as the daemon logs them.
@@ -1307,8 +1324,8 @@ consumes the SSE stream to EOF, retains at most `lines` entries in chronological
 order, and returns ordinary JSON. `follow` is always `false`.
 
 The output contains `provenance`, `node`, the effective `lines`, `count`,
-`entries`, `truncated`, and `ids` (the id filters applied); `component`,
-`since` and `until` appear when requested. Each entry contains `timestamp`, `message`,
+`entries`, `truncated`, and `ids` (the id filters applied); `component`, `path`,
+`min_level`, `since` and `until` appear when requested. Each entry contains `timestamp`, `message`,
 `message_truncated`, and optional `level`, `priority`, `component`,
 `systemd_unit`, `object_path`, `rid`, `session_id`, `exec_id`,
 `event_id`, `request_id`, and `orchestration_id`. `session_id` is read from

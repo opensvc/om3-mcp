@@ -76,11 +76,12 @@ func registerTool[In, Out any](registrar *Registrar, tool *mcp.Tool, handler mcp
 			err = fmt.Errorf("register tool %q: %v", tool.Name, recovered)
 		}
 	}()
-	if routed && registrar.router != nil {
-		schema, err := jsonschema.For[In](nil)
-		if err != nil {
+	if tool.InputSchema == nil {
+		if tool.InputSchema, err = jsonschema.For[In](&jsonschema.ForOptions{TypeSchemas: inputTypeSchemas}); err != nil {
 			return fmt.Errorf("tool input schema: %w", err)
 		}
+	}
+	if schema, ok := tool.InputSchema.(*jsonschema.Schema); ok && routed && registrar.router != nil {
 		if schema.Properties == nil {
 			schema.Properties = make(map[string]*jsonschema.Schema)
 		}

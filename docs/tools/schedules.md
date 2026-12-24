@@ -20,14 +20,16 @@ Implementation:
 Use `list_schedules` to inspect the configured scheduler entries of one exact
 node, object, or object instance. Select the scope explicitly:
 
-- `node` reads node-level schedules and requires `node`;
+- `node` reads the schedules of the node itself, never the tasks of its
+  objects, and requires `node`;
 - `object` aggregates schedules for an object and requires `path`;
 - `instance` reads one object instance and requires both `path` and `node`.
 
 ## `list_schedules`
 
 Returns bounded scheduler entries with their raw expressions, requirements,
-last execution timestamps, and next execution timestamps.
+last execution timestamps, next execution timestamps, and, for a task, how its
+last run ended.
 
 ### OpenSVC API
 
@@ -35,7 +37,12 @@ last execution timestamps, and next execution timestamps.
 node:     GET /api/node/name/<node>/schedule
 object:   GET /api/object/path/<namespace>/<kind>/<name>/schedule
 instance: GET /api/node/name/<node>/instance/path/<namespace>/<kind>/<name>/schedule
+tasks:    GET /api/instance?path=<path>[&node=<node>]
 ```
+
+The last request is sent for an object or an instance with a task on the page:
+the schedule tells when a task last ran, and only the status of its instance
+how.
 
 The daemon endpoints return complete lists without pagination and do not
 contractually guarantee their order. The MCP validates the response, sorts it
@@ -61,6 +68,18 @@ when OpenSVC does not currently publish a next execution. The MCP preserves
 these values and the raw `schedule` and `require` expressions. It does not
 calculate a future date, classify an entry as overdue, or infer scheduler
 health.
+
+For a task, `last_run_exitcode` is the exit code of its last run ended on the
+node of the entry: 0 succeeded, another failed unless the `retcodes` keyword of
+the task says otherwise: [`get_instance_logs`](instances.md#get_instance_logs) of
+that node, with `min_level` `error`, tells the error. `last_run_ended_at` is when
+that run ended: while a later run is going, `last_run_at` is after it. Both are
+absent when the node knows of no run ended,
+as after a stop of the task, and for the other actions.
+
+`task_runs_unread` is `true` when the outcome of a task could not be read, or
+the status of its instance is not published: a task without `last_run_exitcode` may then have failed.
+The schedules are answered all the same.
 
 ### MCP properties
 
@@ -111,8 +130,8 @@ Instance example:
     "kind": "svc",
     "name": "redis"
   },
-  "total": 1,
-  "count": 1,
+  "total": 2,
+  "count": 2,
   "schedules": [
     {
       "object": "prod/svc/redis",
@@ -127,6 +146,22 @@ Instance example:
       "require": "",
       "require_collector": false,
       "require_provisioned": false
+    },
+    {
+      "object": "prod/svc/redis",
+      "node": "node-a",
+      "key": "task#backup.schedule",
+      "action": "run",
+      "schedule": "@1h",
+      "scheduled": true,
+      "last_run_at": "2026-09-28T11:30:00Z",
+      "next_run_at": "2026-09-28T12:30:00Z",
+      "max_parallel": 1,
+      "require": "",
+      "require_collector": false,
+      "require_provisioned": false,
+      "last_run_exitcode": 1,
+      "last_run_ended_at": "2026-09-28T11:30:04Z"
     }
   ],
   "truncated": false

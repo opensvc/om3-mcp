@@ -47,6 +47,8 @@ type ScheduleList struct {
 	Schedules  []ScheduleEntry         `json:"schedules" jsonschema:"schedule entries sorted by object path, node, key, action, and schedule expression"`
 	NextCursor string                  `json:"next_cursor,omitempty" jsonschema:"opaque cursor to pass unchanged for the next page with the same scope, object, and node"`
 	Truncated  bool                    `json:"truncated" jsonschema:"whether schedule entries remain after this page"`
+	// TaskRunsUnread keeps an unknown outcome from being read as none failed.
+	TaskRunsUnread bool `json:"task_runs_unread,omitempty" jsonschema:"whether the last run of a task of this page could not be read, on one node at least: a task without last_run_exitcode may then have failed"`
 }
 
 type ScheduleEntry struct {
@@ -65,6 +67,7 @@ type ScheduleEntry struct {
 	RequireProvisioned bool    `json:"require_provisioned" jsonschema:"whether OpenSVC requires the object to be provisioned before running the action"`
 	ScheduleTriggers
 	OnTruncated bool `json:"on_truncated,omitempty" jsonschema:"whether events were left out of on past 20"`
+	ScheduleTaskRun
 }
 
 type daemonScheduleList struct {
@@ -173,6 +176,8 @@ func (s *Service) ListSchedules(ctx context.Context, options ListSchedulesOption
 		end++
 	}
 
+	unread := s.addTaskRuns(ctx, target, items)
+
 	result := ScheduleList{
 		Provenance: s.newProvenance(),
 		Scope:      target.scope,
@@ -181,6 +186,8 @@ func (s *Service) ListSchedules(ctx context.Context, options ListSchedulesOption
 		Count:      len(items),
 		Schedules:  items,
 		Truncated:  end < len(records),
+
+		TaskRunsUnread: unread,
 	}
 	if target.hasObject {
 		object := target.object

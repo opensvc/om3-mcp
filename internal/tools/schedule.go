@@ -23,7 +23,7 @@ func RegisterScheduleTools(registrar *Registrar, service *core.Service) error {
 		&mcp.Tool{
 			Name:        "list_schedules",
 			Title:       "List schedules",
-			Description: "List bounded OpenSVC scheduler entries for one explicit node, object, or object instance scope. The MCP preserves nullable run timestamps and raw schedule and requirement expressions without predicting executions or deriving overdue state. Results are deterministically sorted and paginated by the MCP because the daemon API does not guarantee response order. Node scope requires root access; object and instance scopes require guest or higher access on the object namespace.",
+			Description: "List bounded OpenSVC scheduler entries for one explicit node, object, or object instance scope. The MCP preserves nullable run timestamps and raw schedule and requirement expressions without predicting executions or deriving overdue state. In object and instance scopes, a task gives how its last run ended on each node, last_run_exitcode: a task failing is told there, not by the state of its object. Node scope holds the schedules of the node itself, never the tasks of its objects. Results are deterministically sorted and paginated by the MCP because the daemon API does not guarantee response order. Node scope requires root access; object and instance scopes require guest or higher access on the object namespace.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ListSchedulesInput) (*mcp.CallToolResult, ListSchedulesOutput, error) {

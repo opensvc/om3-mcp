@@ -224,7 +224,7 @@ func TestLogEntriesTheJournalGivesAsBytesOrLeavesOut(t *testing.T) {
 		"payload left out": {`{"MESSAGE":"kept","JSON":null` + fields, "kept", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			instance, err := parseInstanceLogEntry([]byte(tc.event), "prod/svc/app", "node-a")
+			instance, _, err := parseInstanceLogEntry([]byte(tc.event), "prod/svc/app", "node-a")
 			if err != nil {
 				t.Fatal(err)
 			}

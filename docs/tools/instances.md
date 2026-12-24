@@ -446,7 +446,7 @@ endpoint and is outside this tool's contract.
 #### OpenSVC API and stream behavior
 
 ```text
-GET /api/node/name/<node>/instance/path/<namespace>/<kind>/<name>/log?follow=false&lines=<lines+1>
+GET /api/node/name/<node>/instance/path/<namespace>/<kind>/<name>/log?follow=false&lines=<lines+1>[&filter=PRIORITY=<0..3|4>...][&since=<time>][&until=<time>]
 Accept: text/event-stream
 ```
 
@@ -472,6 +472,7 @@ to requires the global `root` grant.
 | `path` | Yes | — | Exact object path | Canonical object path |
 | `node` | Yes | — | 255 characters | Exact node hosting the instance |
 | `lines` | No | 50 | 1..100 | Maximum recent entries returned |
+| `min_level` | No | — | `error` or `warn` | Entries of this level and of the more severe ones, as [`get_node_logs`](node.md#get_node_logs) takes it |
 | `since`, `until` | No | — | Negative duration, or RFC 3339 time, at most 64 characters; `until` requires `since`; 24 hours at most | Window read, as [`get_node_logs`](node.md#get_node_logs) takes it |
 
 The MCP requests one extra daemon record to determine whether older entries
