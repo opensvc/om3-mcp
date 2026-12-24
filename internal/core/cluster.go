@@ -166,14 +166,14 @@ type ClusterStatusObject struct {
 	PlacementPolicy  string   `json:"placement_policy" jsonschema:"the placement policy reported by OpenSVC"`
 	Orchestrate      string   `json:"orchestrate" jsonschema:"the orchestration mode reported by OpenSVC"`
 	Topology         string   `json:"topology" jsonschema:"the topology reported by OpenSVC"`
-	Priority         int      `json:"priority" jsonschema:"the orchestration priority reported by OpenSVC"`
+	Priority         int      `json:"priority" jsonschema:"the orchestration priority reported by OpenSVC, a smaller one served first; as of v3.0.3, the actions of an object of a negative one run at once, whatever node.max_parallel says"`
 	UpInstancesCount int      `json:"up_instances_count" jsonschema:"the aggregate number of up instances reported by OpenSVC"`
 	Scope            []string `json:"scope" jsonschema:"the sorted node names in the object scope"`
 	UpdatedAt        string   `json:"updated_at" jsonschema:"the last object status update timestamp reported by OpenSVC"`
-	// InstanceMonitors lists the instances whose monitor is not idle, for
+	// InstanceMonitors lists the instances whose monitor is not idle, or has issues, for
 	// size only: the MCP classifies no state.
-	InstanceMonitors          []ClusterStatusInstanceMonitor `json:"instance_monitors,omitempty" jsonschema:"the instances of this object whose exact monitor state is not idle, sorted by node, at most 50 per object and 200 per page; absent when no instance of the object reports a monitor other than idle"`
-	InstanceMonitorsTotal     int                            `json:"instance_monitors_total,omitempty" jsonschema:"the number of instances of this object whose exact monitor state is not idle, before the limits; absent when zero"`
+	InstanceMonitors          []ClusterStatusInstanceMonitor `json:"instance_monitors,omitempty" jsonschema:"the instances of this object whose exact monitor state is not idle, or whose monitor has issues, sorted by node, at most 50 per object and 200 per page; absent when there is none"`
+	InstanceMonitorsTotal     int                            `json:"instance_monitors_total,omitempty" jsonschema:"the number of instances of this object whose exact monitor state is not idle, or whose monitor has issues, before the limits; absent when zero"`
 	InstanceMonitorsTruncated bool                           `json:"instance_monitors_truncated,omitempty" jsonschema:"whether instances were left out of instance_monitors by the limit of the object or of the page"`
 }
 
@@ -183,9 +183,11 @@ type ClusterStatusInstanceMonitor struct {
 	StateUpdatedAt string `json:"state_updated_at" jsonschema:"the monitor state update timestamp reported by OpenSVC"`
 	// StateReason is absent from the daemons older than the field, and
 	// when the state says enough.
-	StateReason          string `json:"state_reason,omitempty" jsonschema:"why the instance is in a failure state, as the daemon words it when the state alone does not say it, at most 500 characters; absent otherwise"`
-	StateReasonTruncated bool   `json:"state_reason_truncated,omitempty" jsonschema:"whether state_reason was cut after 500 characters"`
-	GlobalExpect         string `json:"global_expect" jsonschema:"the exact global target state of the instance monitor reported by OpenSVC"`
+	StateReason          string   `json:"state_reason,omitempty" jsonschema:"why the instance is in a failure state, as the daemon words it when the state alone does not say it, at most 500 characters; absent otherwise"`
+	StateReasonTruncated bool     `json:"state_reason_truncated,omitempty" jsonschema:"whether state_reason was cut after 500 characters"`
+	Issues               []string `json:"issues,omitempty" jsonschema:"at most 10 reasons, of at most 500 code points each, keeping the instance from being orchestrated as usual, for the operator to act on, as a version of its configuration deleted or purged on the other nodes while this one was away; absent when none, and from daemons before v3.0.0-rc68"`
+	IssuesTruncated      bool     `json:"issues_truncated,omitempty" jsonschema:"whether issues were left out past 10"`
+	GlobalExpect         string   `json:"global_expect" jsonschema:"the exact global target state of the instance monitor reported by OpenSVC"`
 }
 
 type ClusterStatusObjectStateCounts struct {
@@ -196,6 +198,9 @@ type ClusterStatusObjectStateCounts struct {
 	PlacementState []ClusterStatusValueCount `json:"placement_state" jsonschema:"counts by exact placement state value"`
 	// InstanceMonitorState counts instances, not objects.
 	InstanceMonitorState []ClusterStatusValueCount `json:"instance_monitor_state" jsonschema:"counts of the instances of visible actor objects with a reported monitor, by exact monitor state value, idle included"`
+	// InstancesWithIssues covers every page, as the counts above: an idle
+	// instance with issues shows in none of them.
+	InstancesWithIssues int `json:"instances_with_issues,omitempty" jsonschema:"the number of instances of visible actor objects, on every page, whose monitor has issues, whatever its state; absent when none, and from daemons before v3.0.0-rc68"`
 }
 
 type ClusterStatusValueCount struct {
@@ -347,6 +352,7 @@ func clusterStatusObjects(status clusterStatusResponse, cursor string, limit int
 	frozen := make(map[string]int)
 	placement := make(map[string]int)
 	monitorStates := make(map[string]int)
+	instancesWithIssues := 0
 	monitors := clusterStatusInstanceMonitors(status)
 	for path, object := range status.Cluster.Object {
 		if object.Availability == nil {
@@ -355,15 +361,18 @@ func clusterStatusObjects(status clusterStatusResponse, cursor string, limit int
 		scope := append([]string{}, object.Scope...)
 		sort.Strings(scope)
 		item := ClusterStatusObject{Path: path, Availability: *object.Availability, Overall: object.Overall, Provisioned: object.Provisioned, Frozen: object.Frozen, PlacementState: object.PlacementState, PlacementPolicy: object.PlacementPolicy, Orchestrate: object.Orchestrate, Topology: object.Topology, Priority: object.Priority, UpInstancesCount: object.UpInstancesCount, Scope: scope, UpdatedAt: object.UpdatedAt}
-		var notIdle []ClusterStatusInstanceMonitor
+		var listed []ClusterStatusInstanceMonitor
 		for _, monitor := range monitors[path] {
 			monitorStates[monitor.State]++
-			if monitor.State != idleMonitorState {
-				notIdle = append(notIdle, monitor)
+			if len(monitor.Issues) > 0 {
+				instancesWithIssues++
+			}
+			if monitor.State != idleMonitorState || len(monitor.Issues) > 0 {
+				listed = append(listed, monitor)
 			}
 		}
-		item.InstanceMonitors = notIdle
-		item.InstanceMonitorsTotal = len(notIdle)
+		item.InstanceMonitors = listed
+		item.InstanceMonitorsTotal = len(listed)
 		items = append(items, item)
 		availability[*object.Availability]++
 		overall[object.Overall]++
@@ -378,7 +387,7 @@ func clusterStatusObjects(status clusterStatusResponse, cursor string, limit int
 	pageMonitorsTruncated := boundPageInstanceMonitors(pageItems)
 	page := ClusterStatusObjectPage{
 		ReportedTotal: len(status.Cluster.Object), ActorTotal: len(items), Count: len(pageItems), Items: pageItems,
-		StateCounts: ClusterStatusObjectStateCounts{Availability: exactValueCounts(availability), Overall: exactValueCounts(overall), Provisioned: exactValueCounts(provisioned), Frozen: exactValueCounts(frozen), PlacementState: exactValueCounts(placement), InstanceMonitorState: exactValueCounts(monitorStates)},
+		StateCounts: ClusterStatusObjectStateCounts{Availability: exactValueCounts(availability), Overall: exactValueCounts(overall), Provisioned: exactValueCounts(provisioned), Frozen: exactValueCounts(frozen), PlacementState: exactValueCounts(placement), InstanceMonitorState: exactValueCounts(monitorStates), InstancesWithIssues: instancesWithIssues},
 		Truncated:   end < len(items), InstanceMonitorsTruncated: pageMonitorsTruncated,
 	}
 	if page.Truncated {
@@ -421,9 +430,10 @@ func clusterStatusInstanceMonitors(status clusterStatusResponse) map[string][]Cl
 				continue
 			}
 			reason, reasonTruncated := boundedRunes(instance.Monitor.StateReason, maxClusterStatusStateReasonRunes)
+			issues, issuesTruncated := boundedIssues(instance.Monitor.Issues)
 			result[path] = append(result[path], ClusterStatusInstanceMonitor{
 				Node: nodeName, State: instance.Monitor.State, StateUpdatedAt: instance.Monitor.StateUpdatedAt,
-				StateReason: reason, StateReasonTruncated: reasonTruncated, GlobalExpect: instance.Monitor.GlobalExpect,
+				StateReason: reason, StateReasonTruncated: reasonTruncated, Issues: issues, IssuesTruncated: issuesTruncated, GlobalExpect: instance.Monitor.GlobalExpect,
 			})
 		}
 	}
@@ -431,6 +441,19 @@ func clusterStatusInstanceMonitors(status clusterStatusResponse) map[string][]Cl
 		sort.Slice(monitors, func(i, j int) bool { return monitors[i].Node < monitors[j].Node })
 	}
 	return result
+}
+
+// boundedIssues bounds the issues of an instance monitor, nil for none, and
+// tells whether some were left out.
+func boundedIssues(issues []string) ([]string, bool) {
+	if len(issues) == 0 {
+		return nil, false
+	}
+	bounded, truncated := boundedStrings(issues, maxInstanceIssues)
+	for i, issue := range bounded {
+		bounded[i] = boundedDaemonText(issue, maxInstanceIssueRunes)
+	}
+	return bounded, truncated
 }
 
 func exactValueCounts(values map[string]int) []ClusterStatusValueCount {

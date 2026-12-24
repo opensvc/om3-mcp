@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -70,5 +71,16 @@ func TestListPoolVolumesWithoutVolumes(t *testing.T) {
 	}
 	if volumes.Total != 0 || volumes.Volumes == nil || volumes.Truncated {
 		t.Fatalf("unexpected empty list %+v", volumes)
+	}
+}
+
+func TestListPoolVolumesGivesTheNodes(t *testing.T) {
+	volumes, err := New(&recordingJSONGetter{t: t, path: "/api/pool/volume", query: url.Values{}, payload: `{"items":[{"path":"prod/vol/a","pool":"p1","size":1,"nodes":["n2","n1"]},{"path":"prod/vol/b","pool":"p1","size":1}]}`}).
+		ListPoolVolumes(context.Background(), ListPoolVolumesOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(volumes.Volumes[0].Nodes, ",") != "n1,n2" || len(volumes.Volumes[1].Nodes) != 0 {
+		t.Errorf("volumes %+v", volumes.Volumes)
 	}
 }

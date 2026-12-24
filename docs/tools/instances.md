@@ -258,6 +258,7 @@ configuration fields are optional.
 | `labels` | Configured label map |
 | `app`, `env` | Configured application and environment |
 | `drp` | Configured disaster recovery flag |
+| `drpnodes` | Disaster recovery nodes, at most 200, in the order of the configuration, the preferred first; absent when none, and from daemons before v3.0.1 |
 | `children`, `parents` | Object relations sorted by exact path |
 | `monitor_action` | Configured monitor actions in source order |
 | `pre_monitor_action` | Configured pre-monitor action text |
@@ -305,11 +306,14 @@ publishes, and leaves out when none or false:
 | `max_parallel` | Required configured maximum parallel runs |
 | `require` | Optional raw resource requirement |
 | `require_collector`, `require_provisioned` | Required collector and provisioning flags |
+| `on`, `pace` | Optional events running the action, at most 20, and how the runs they ask for are paced, at most 512 code points each; from v3.0.0-rc47 |
+| `one_instance` | `true` when one instance of the object runs the action rather than each; from v3.0.0-rc78 |
 
 ##### `monitor`
 
 When the monitor block is published, all fields below are returned except
-the optional `resources`, `parents`, and `children` maps.
+`issues`, `state_reason`, and the `resources`, `parents`, and `children` maps,
+which are optional.
 
 | Field | Meaning |
 |---|---|
@@ -321,6 +325,7 @@ the optional `resources`, `parents`, and `children` maps.
 | `orchestration_is_done` | Reported orchestration completion flag |
 | `state`, `state_updated_at` | Exact monitor state and its date, or `null` for the date |
 | `state_reason` | Why the instance is in a failure state the state alone does not say, as the object a wait for a hard affinity gave up on, at most 500 code points as in `get_object_status`; absent otherwise, and from daemons before v3.0.0-rc66 |
+| `issues` | What keeps the instance from being orchestrated as usual, for the operator to act on, even in the state `idle`, as a version of its configuration deleted or purged on the other nodes while this one was away; at most 10, of at most 500 code points each; absent when none, and from daemons before v3.0.0-rc68 |
 | `monitor_action_executed_at` | Last monitor action date, or `null` |
 | `preserved` | Reported preserved flag |
 | `updated_at` | Monitor publication date, or `null` |
@@ -341,6 +346,10 @@ returned in a published status block. Other status fields are optional.
 | `resources` | Resource status map keyed by RID; fields below |
 | `running` | Running actions with required `rid`, `session_id`, integer `pid`, and nullable `at` |
 | `hostname` | Reported hostname when supplied |
+| `status_group` | Status of the resources of each driver group, as `ip`, `disk`, `fs`, `app`, aggregated by the daemon, at most 32 groups; from v3.0.0-rc81 |
+| `config_csum` | Checksum of the configuration the status was computed from: other than `config.csum`, the status is the one of a former configuration; from v3.0.0-rc54 |
+| `usage` | For a volume, the bytes it holds on the node, `used`, and may hold, `size`, as of `measured_at`; from v3.0.0-rc57 |
+| `rpo_breached_at` | When the copy of the data the node keeps breaches, or breached, its recovery point objective, the earliest of its resources; absent when none keeps a copy here; from v3.0.0-rc42 |
 | `encap` | Encapsulated status map using the same fields, limited to two nested levels |
 
 Each `status.resources[RID]` requires `type`, `label`, `status`, and
@@ -359,6 +368,7 @@ Each `status.resources[RID]` requires `type`, `label`, `status`, and
 | `start_blocker` | What would refuse a start of the resource on this node now: required `reason`, such as `drbd r0 disk Outdated`; `resync`, always present, true when a resync from another node holding the data up to date lifts it; and `path`, the object holding the blocked resource, as the volume of a volume resource, whatever `resync` says, absent when it is this object: its standby start starts the resync only when `resync` is true. A switch waits for the blockers of its destination a resync lifts, another node holding the data up to date, and is refused a destination with a blocker no resync lifts, or one no other node holds up to date. Absent when nothing would, and from daemons before v3.0.0-rc51 |
 | `config_error` | The error of the configuration the `undef` status of the resource is due to, its start refusing that configuration; absent when there is none, and from daemons before v3.0.0-rc55 |
 | `holds` | The block devices the resource holds on the node while `up` or `stdby up`, the ones it exposes and the ones it is made on, each by its named and its resolved path, class `bdev`. They complete the `holds` of the configuration: a mount point or an address is there only. Absent when none, when the resource is down, and from daemons before v3.0.0-rc54 |
+| `rpo_breached_at` | When the copy the resource keeps on the node breaches, or breached, its recovery point objective; from v3.0.0-rc42 |
 | `depends_on_peers` | `true` when the status reads a state the actions of the peer instances change, as a scsi reservation or the roles of a replicated device: the daemon evaluates it again when a peer instance status changes; absent when false, and from daemons before v3.0.0-rc42 |
 | `sync_scope` | The evaluated name of what the replicated `files` belong to, the container name for kvm, lxc and vbox: a node fetches the files from a peer only when the resource has the same value on both; an identity, of at most 512 code points; absent for the other drivers, and from daemons before v3.0.0-rc54 |
 
@@ -451,10 +461,9 @@ The request reads journal records available when the call starts. It does not
 run resource drivers, refresh instance status, or change daemon state. The tool
 is read-only, non-destructive, and closed-world.
 
-OpenSVC delegates this instance route to its node-log handler, which requires
-the global `root` grant. A namespace `guest`, `operator`, or `admin` grant is
-not sufficient, even though the outer instance handler first checks namespace
-visibility.
+The route requires a `guest`, `operator`, or `admin` grant on the namespace of
+the object, or `root`. Before v3.0.0-rc54, the node-log handler it is delegated
+to requires the global `root` grant.
 
 #### Input
 
@@ -463,6 +472,7 @@ visibility.
 | `path` | Yes | — | Exact object path | Canonical object path |
 | `node` | Yes | — | 255 characters | Exact node hosting the instance |
 | `lines` | No | 50 | 1..100 | Maximum recent entries returned |
+| `since`, `until` | No | — | Negative duration, or RFC 3339 time, at most 64 characters; `until` requires `since`; 24 hours at most | Window read, as [`get_node_logs`](node.md#get_node_logs) takes it |
 
 The MCP requests one extra daemon record to determine whether older entries
 were omitted. It then retains at most the requested number of most recent
@@ -537,6 +547,7 @@ Example input:
 |---|---|
 | `object` | Canonical object reference |
 | `node` | Exact queried node |
+| `since`, `until` | Bounds of the window read, in UTC; absent when not asked |
 | `lines` | Effective requested maximum, including the default |
 | `count` | Number of entries returned |
 | `entries` | Recent entries in chronological order |
@@ -657,7 +668,11 @@ Use `list_object_resources` when resource identifiers and individual details
 are required, such as what blocks the start of a resource. `frozen_scope`,
 present on a frozen instance from daemons of v3.0.0-rc42 on, says what froze
 it: `object`, a freeze of the object, or `instance`, a freeze of this
-instance alone, or one frozen before the freeze of the object. Instance pagination is recalculated from current daemon inventory
+instance alone, or one frozen before the freeze of the object. `stopped_at`,
+from v3.0.0-rc40, is when the instance was stopped on purpose: the daemon does
+not start it again on its own. `issues` is the one of the monitor, as
+`get_instance_status` gives it, `issues_truncated` telling one left out past
+10. Each is absent when there is none. Instance pagination is recalculated from current daemon inventory
 and is not a snapshot.
 
 ### `refresh_instance_status`
@@ -795,7 +810,9 @@ cause, relayed: a store whose directory is missing answers `stat …: no such
 file or directory`.
 
 Each snapshot holds `rid`, `id`, `created_at`, `node`, `members`, such as
-`fs#1` or `config`, and `location`. The `id` is the session of the `sync
+`fs#1` or `config`, and `location`, and from v3.0.0-rc54, when set, `cluster`,
+the cluster of the node that took it, `protected`, true when the retention
+keeps it, and `note`, the text it was marked with. The `id` is the session of the `sync
 update` that took the snapshot, what a restore, not offered, would take. At
 most 1000, the most recent first.
 

@@ -36,7 +36,9 @@ The keys are written through `PATCH …/data`, one operation per call, where
 `POST` and `PUT …/data/key` answer neither `OM-Last-Modified` nor take `wait`.
 `PATCH` answers 204 with `OM-Last-Modified`, holds the answer with `wait`
 until the keys reached every node holding the object, and refuses with 413 a
-value over `max_key_size`, 1 MB by default. It is the route of
+value over `max_key_size`, 1 MB by default. As of v3.0.3, it refuses with 409 a
+write meeting another write of the object, to be sent again, or its delete or
+purge, and with 404 an object deleted meanwhile. It is the route of
 `om … key add --from`. One key per call keeps the confirmation of the agent
 readable.
 

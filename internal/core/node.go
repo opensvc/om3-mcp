@@ -182,19 +182,21 @@ type GetNodeLogsOptions struct {
 	ExecID          string
 	SessionID       string
 	OrchestrationID string
+	LogWindow
 	// env are the variables given to the run whose journal is read, masked.
 	env []string
 }
 
 type NodeLogList struct {
-	Provenance Provenance     `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
-	Node       string         `json:"node" jsonschema:"the exact OpenSVC node whose journal was queried"`
-	Component  string         `json:"component,omitempty" jsonschema:"the exact OpenSVC component filter when requested"`
-	IDs        NodeLogIDs     `json:"ids" jsonschema:"the daemon execution, session and orchestration id filters applied"`
-	Lines      int            `json:"lines" jsonschema:"the requested maximum number of recent log entries"`
-	Count      int            `json:"count" jsonschema:"the number of bounded log entries returned"`
-	Entries    []NodeLogEntry `json:"entries" jsonschema:"recent OpenSVC node log entries in chronological order"`
-	Truncated  bool           `json:"truncated" jsonschema:"whether older entries or message content were omitted by response bounds"`
+	Provenance Provenance `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
+	Node       string     `json:"node" jsonschema:"the exact OpenSVC node whose journal was queried"`
+	Component  string     `json:"component,omitempty" jsonschema:"the exact OpenSVC component filter when requested"`
+	IDs        NodeLogIDs `json:"ids" jsonschema:"the daemon execution, session and orchestration id filters applied"`
+	LogWindow
+	Lines     int            `json:"lines" jsonschema:"the requested maximum number of recent log entries"`
+	Count     int            `json:"count" jsonschema:"the number of bounded log entries returned"`
+	Entries   []NodeLogEntry `json:"entries" jsonschema:"recent OpenSVC node log entries in chronological order"`
+	Truncated bool           `json:"truncated" jsonschema:"whether older entries or message content were omitted by response bounds"`
 }
 
 type NodeLogEntry struct {
@@ -617,6 +619,16 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 			query.Add("filter", match[0]+"="+match[1])
 		}
 	}
+	longest := maxLogWindow
+	if !query.Has("filter") {
+		longest = maxNodeLogWindow
+	}
+	times, err := options.LogWindow.times(time.Now(), longest)
+	if err != nil {
+		return NodeLogList{}, err
+	}
+	window := times.window()
+	window.addTo(query)
 	entries := make([]NodeLogEntry, 0, lines+1)
 	err = getter.GetSSE(ctx, endpoint, query, func(event string, _ string, data []byte) error {
 		if event != "" && event != "log" {
@@ -624,6 +636,9 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		}
 		entry, err := parseNodeLogEntry(data, node, component, ids, options.env)
 		if err != nil {
+			return err
+		}
+		if err := times.check(node, data, entry.Timestamp); err != nil {
 			return err
 		}
 		entries = append(entries, entry)
@@ -646,7 +661,7 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		entries = []NodeLogEntry{}
 	}
 	return NodeLogList{
-		Provenance: s.newProvenance(), Node: node, Component: component, IDs: ids,
+		Provenance: s.newProvenance(), Node: node, Component: component, IDs: ids, LogWindow: window,
 		Lines: lines, Count: len(entries), Entries: entries, Truncated: truncated,
 	}, nil
 }
@@ -736,14 +751,8 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 	if message == "" {
 		return NodeLogEntry{}, fmt.Errorf("node log entry has no message")
 	}
-	timestamp := payload.Timestamp
-	if envelope.JSON == "" || timestamp == envelope.Timestamp {
-		if micros, err := strconv.ParseInt(timestamp, 10, 64); err == nil {
-			timestamp = time.UnixMicro(micros).UTC().Format(time.RFC3339Nano)
-		}
-	}
 	return NodeLogEntry{
-		Timestamp:        boundInstanceLogField(timestamp),
+		Timestamp:        boundInstanceLogField(payload.Timestamp),
 		Level:            strings.ToLower(boundInstanceLogField(payload.Level)),
 		Priority:         boundInstanceLogField(envelope.Priority),
 		Message:          message,

@@ -19,6 +19,11 @@ const (
 	maxInstanceStatusJSONDepth   = 4
 	maxInstanceStatusJSONNodes   = 128
 	maxInstanceStatusEncapDepth  = 2
+
+	// maxInstanceIssues and maxInstanceIssueRunes bound the issues of an
+	// instance monitor.
+	maxInstanceIssues     = 10
+	maxInstanceIssueRunes = 500
 )
 
 type GetInstanceStatusOptions struct {
@@ -70,6 +75,7 @@ type InstanceConfigDetail struct {
 	App              *string                           `json:"app,omitempty" jsonschema:"configured application name when supplied"`
 	Env              *string                           `json:"env,omitempty" jsonschema:"configured environment when supplied"`
 	DRP              *bool                             `json:"drp,omitempty" jsonschema:"configured disaster recovery flag when supplied"`
+	DRPNodes         []string                          `json:"drpnodes,omitzero" jsonschema:"bounded disaster recovery nodes, in the order of the configuration, the preferred first; absent when none, and from daemons before v3.0.1"`
 	Children         []string                          `json:"children,omitzero" jsonschema:"child object relations sorted by exact path"`
 	Parents          []string                          `json:"parents,omitzero" jsonschema:"parent object relations sorted by exact path"`
 	MonitorAction    []string                          `json:"monitor_action,omitzero" jsonschema:"configured monitor actions in source order"`
@@ -124,6 +130,15 @@ type InstanceScheduleConfig struct {
 	Require            *string `json:"require,omitempty" jsonschema:"raw resource requirement when supplied"`
 	RequireCollector   bool    `json:"require_collector" jsonschema:"whether the action requires the collector"`
 	RequireProvisioned bool    `json:"require_provisioned" jsonschema:"whether the action requires provisioning"`
+	ScheduleTriggers
+	OneInstance bool `json:"one_instance,omitempty" jsonschema:"true when one instance of the object runs the action, the first node of the scope able to, rather than each; absent when false, and from daemons before v3.0.0-rc78"`
+}
+
+// ScheduleTriggers is what runs a scheduled action beside its schedule
+// expression.
+type ScheduleTriggers struct {
+	On   []string `json:"on,omitzero" jsonschema:"bounded events running the action, each an event kind and the values its fields must have, as NetworkPeersUpdated,name=backend1; absent when none, and from daemons before v3.0.0-rc47"`
+	Pace string   `json:"pace,omitempty" jsonschema:"how the runs the events ask for are paced, as @30s, at most one each 30 seconds, or @30s backoff @1m; absent when none, and from daemons before v3.0.0-rc47"`
 }
 
 type InstanceSubsetConfig struct {
@@ -150,6 +165,7 @@ type InstanceMonitorDetail struct {
 	State                   string                             `json:"state" jsonschema:"exact monitor state, including unknown values"`
 	StateUpdatedAt          *string                            `json:"state_updated_at" jsonschema:"monitor state timestamp, or null"`
 	StateReason             string                             `json:"state_reason,omitempty" jsonschema:"reason, at most 500 code points, of a failure state the state alone does not say, as the object a wait for a hard affinity gave up on; absent otherwise, and from daemons before v3.0.0-rc66"`
+	Issues                  []string                           `json:"issues,omitzero" jsonschema:"bounded reasons keeping the instance from being orchestrated as usual, for the operator to act on, even in the state idle, as a version of its configuration deleted or purged on the other nodes while this one was away; absent when none, and from daemons before v3.0.0-rc68"`
 	MonitorActionExecutedAt *string                            `json:"monitor_action_executed_at" jsonschema:"last monitor action timestamp, or null"`
 	Preserved               bool                               `json:"preserved" jsonschema:"exact monitor preserved flag"`
 	UpdatedAt               *string                            `json:"updated_at" jsonschema:"monitor publication timestamp, or null"`
@@ -197,6 +213,17 @@ type InstanceStatusFields struct {
 	Resources     map[string]InstanceResourceDetail `json:"resources,omitzero" jsonschema:"bounded complete diagnostic resource statuses keyed by RID"`
 	Running       []InstanceRunningInfo             `json:"running,omitzero" jsonschema:"running actions sorted by RID timestamp PID and session"`
 	Hostname      *string                           `json:"hostname,omitempty" jsonschema:"reported encapsulated hostname when supplied"`
+	StatusGroup   map[string]string                 `json:"status_group,omitzero" jsonschema:"bounded status of the resources of each driver group, as ip, disk, fs, app or container, aggregated by the daemon; an optional resource counts in its group; absent when the instance has no resource, and from daemons before v3.0.0-rc81"`
+	ConfigCsum    string                            `json:"config_csum,omitempty" jsonschema:"checksum of the configuration this status was computed from: other than config.csum, the status is the one of a former configuration, refresh_instance_status computes it again; absent from daemons before v3.0.0-rc54"`
+	Usage         *InstanceVolumeUsage              `json:"usage,omitempty" jsonschema:"what a volume holds on this node; absent for another kind of object, a volume not up or with no filesystem, and from daemons before v3.0.0-rc57"`
+	RPOBreachedAt *string                           `json:"rpo_breached_at,omitempty" jsonschema:"when the copy of the data this node keeps breaches, or breached, its recovery point objective, the earliest of its resources: past it, this node taking over would lose more data than allowed; absent when no resource keeps a copy here, and from daemons before v3.0.0-rc42"`
+}
+
+// InstanceVolumeUsage is what a volume holds, as measured at MeasuredAt.
+type InstanceVolumeUsage struct {
+	Used       int64   `json:"used" jsonschema:"bytes the volume holds"`
+	Size       int64   `json:"size" jsonschema:"bytes the volume may hold"`
+	MeasuredAt *string `json:"measured_at" jsonschema:"when the daemon measured it, or null: a directory is measured again an hour later only"`
 }
 
 type InstanceResourceDetail struct {
@@ -221,6 +248,7 @@ type InstanceResourceDetail struct {
 	DependsOnPeers *bool                       `json:"depends_on_peers,omitempty" jsonschema:"true when the status reads a state the actions of the peer instances change, as a scsi reservation or the roles of a replicated device: the daemon evaluates it again when a peer instance status changes; absent when false, and from daemons before v3.0.0-rc42"`
 	StartBlocker   *ResourceStartBlocker       `json:"start_blocker,omitempty" jsonschema:"what would refuse a start of the resource on this node now; absent when nothing would, or with a daemon that does not report it"`
 	ConfigError    string                      `json:"config_error,omitempty" jsonschema:"bounded configuration error the undef status of the resource is due to, its start refusing that configuration; absent when there is none, or with a daemon that does not report it"`
+	RPOBreachedAt  *string                     `json:"rpo_breached_at,omitempty" jsonschema:"when the copy this resource keeps on the node breaches, or breached, its recovery point objective; absent when it keeps none, and from daemons before v3.0.0-rc42"`
 }
 
 type InstanceResourceProvisioned struct {
@@ -383,13 +411,15 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"restart": integer, "restart_delay": integer,
 		"is_shared": boolean, "holds": holds, "uses": listOf(identity, 200, ""),
 	}, "is_disabled", "is_monitored", "is_standby")
+	event := &instanceStatusShape{kind: "text", limit: maxScheduleIdentityRunes}
 	schedule := object(map[string]*instanceStatusShape{
 		"key": identity, "action": identity, "schedule": text, "max_parallel": integer,
 		"require": text, "require_collector": boolean, "require_provisioned": boolean,
+		"on": listOf(event, maxScheduleEvents), "pace": event, "one_instance": boolean,
 	}, "key", "action", "schedule", "max_parallel", "require_collector", "require_provisioned")
 	config := object(map[string]*instanceStatusShape{
 		"csum": identity, "priority": integer, "scope": listOf(identity, 200), "updated_at": date,
-		"labels": mapOf(text, 100), "app": text, "env": text, "drp": boolean,
+		"labels": mapOf(text, 100), "app": text, "env": text, "drp": boolean, "drpnodes": listOf(identity, 200),
 		"children": listOf(identity, 200, ""), "parents": listOf(identity, 200, ""),
 		"monitor_action": listOf(identity, 20), "pre_monitor_action": text,
 		"orchestrate": identity, "placement_policy": identity, "resources": mapOf(resourceConfig, 200),
@@ -417,6 +447,7 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"global_expect_options": variable, "is_leader": boolean, "is_ha_leader": boolean,
 		"local_expect": identity, "local_expect_updated_at": date, "orchestration_id": identity,
 		"orchestration_is_done": boolean, "session_id": identity, "state": identity, "state_reason": {kind: "text", limit: 500},
+		"issues":           listOf(&instanceStatusShape{kind: "text", limit: maxInstanceIssueRunes}, maxInstanceIssues),
 		"state_updated_at": date, "monitor_action_executed_at": date, "preserved": boolean, "updated_at": date,
 		"resources": mapOf(object(map[string]*instanceStatusShape{
 			"restart": object(map[string]*instanceStatusShape{"remaining": integer, "last_at": date}),
@@ -440,7 +471,7 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 			"reason": {kind: "text", limit: 2048}, "resync": boolean, "path": identity,
 		}, "reason"),
 		"config_error": {kind: "text", limit: 2048},
-		"sync_scope":   identity, "holds": holds, "depends_on_peers": boolean,
+		"sync_scope":   identity, "holds": holds, "depends_on_peers": boolean, "rpo_breached_at": date,
 	}, "type", "label", "status", "provisioned")
 	status := object(map[string]*instanceStatusShape{
 		"avail": identity, "overall": identity, "provisioned": identity,
@@ -449,6 +480,8 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"running": listOf(object(map[string]*instanceStatusShape{
 			"rid": identity, "session_id": identity, "pid": integer, "at": date,
 		}, "rid", "session_id", "pid"), 200, "rid", "at", "pid", "session_id"),
+		"status_group": mapOf(identity, 32), "config_csum": identity, "rpo_breached_at": date,
+		"usage": object(map[string]*instanceStatusShape{"used": integer, "size": integer, "measured_at": date}, "used", "size"),
 	}, "avail", "overall", "provisioned")
 	status.fields["encap"] = &instanceStatusShape{kind: "map", element: status, limit: 32, encap: true}
 	return map[string]*instanceStatusShape{"config": config, "monitor": monitor, "status": status}

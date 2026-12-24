@@ -254,3 +254,14 @@ func TestListObjectResourcesBoundsWhatAResourceHolds(t *testing.T) {
 		})
 	}
 }
+
+func TestListObjectResourcesGivesTheStopAndTheRPO(t *testing.T) {
+	resources, err := New(&recordingJSONGetter{t: t, path: "/api/resource", query: url.Values{"path": {"prod/svc/app"}}, payload: `{"items":[{"meta":{"node":"n1","object":"prod/svc/app","rid":"sync#1"},"data":{"status":` + daemonResourceJSON + `}}]}`}).
+		ListObjectResources(context.Background(), ListObjectResourcesOptions{Path: "prod/svc/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resource := resources.Resources[0]; !resource.StatusFlags.Stopped || resource.RPOBreachedAt != daemonAtJSON {
+		t.Errorf("resource %+v", resource)
+	}
+}

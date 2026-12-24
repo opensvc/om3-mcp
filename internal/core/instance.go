@@ -45,9 +45,12 @@ type ObjectInstanceStatus struct {
 	Provisioned         string                `json:"provisioned" jsonschema:"the instance provisioned state reported by OpenSVC"`
 	FrozenAt            string                `json:"frozen_at" jsonschema:"the instance frozen timestamp reported by OpenSVC"`
 	FrozenScope         string                `json:"frozen_scope,omitempty" jsonschema:"what froze a frozen instance: object for a freeze of the object, instance for a freeze of this instance alone, or one frozen before the freeze of the object; absent when not frozen, or with a daemon that does not report it"`
+	StoppedAt           string                `json:"stopped_at,omitempty" jsonschema:"when the instance was stopped on purpose: the daemon does not start it again on its own until the object is wanted up; absent when it was not, and from daemons before v3.0.0-rc40"`
 	LastStartedAt       string                `json:"last_started_at" jsonschema:"the last instance start timestamp reported by OpenSVC"`
 	UpdatedAt           string                `json:"updated_at" jsonschema:"the last instance status update timestamp reported by OpenSVC; use it to assess freshness"`
 	MonitorState        string                `json:"monitor_state" jsonschema:"the instance monitor state"`
+	Issues              []string              `json:"issues,omitempty" jsonschema:"at most 10 reasons, of at most 500 code points each, keeping the instance from being orchestrated as usual, for the operator to act on, even in the state idle, as a version of its configuration deleted or purged on the other nodes while this one was away; absent when none, and from daemons before v3.0.0-rc68"`
+	IssuesTruncated     bool                  `json:"issues_truncated,omitempty" jsonschema:"whether issues were left out past 10"`
 	GlobalExpect        string                `json:"global_expect" jsonschema:"the instance monitor global target state"`
 	LocalExpect         string                `json:"local_expect" jsonschema:"the instance monitor local target state"`
 	OrchestrationID     string                `json:"orchestration_id" jsonschema:"the current orchestration identifier, if any"`
@@ -101,13 +104,14 @@ type daemonInstanceList struct {
 
 type daemonInstance struct {
 	Monitor *struct {
-		State               string `json:"state"`
-		GlobalExpect        string `json:"global_expect"`
-		LocalExpect         string `json:"local_expect"`
-		OrchestrationID     string `json:"orchestration_id"`
-		OrchestrationIsDone bool   `json:"orchestration_is_done"`
-		IsLeader            bool   `json:"is_leader"`
-		IsHALeader          bool   `json:"is_ha_leader"`
+		State               string   `json:"state"`
+		Issues              []string `json:"issues"`
+		GlobalExpect        string   `json:"global_expect"`
+		LocalExpect         string   `json:"local_expect"`
+		OrchestrationID     string   `json:"orchestration_id"`
+		OrchestrationIsDone bool     `json:"orchestration_is_done"`
+		IsLeader            bool     `json:"is_leader"`
+		IsHALeader          bool     `json:"is_ha_leader"`
 	} `json:"monitor"`
 	Status *daemonInstanceStatus `json:"status"`
 }
@@ -119,6 +123,7 @@ type daemonInstanceStatus struct {
 	FrozenAt      string                              `json:"frozen_at"`
 	FrozenScope   string                              `json:"frozen_scope"`
 	LastStartedAt string                              `json:"last_started_at"`
+	StoppedAt     string                              `json:"stopped_at"`
 	UpdatedAt     string                              `json:"updated_at"`
 	Resources     map[string]daemonResourceStatusData `json:"resources"`
 }
@@ -177,11 +182,13 @@ func (s *Service) ListObjectInstances(ctx context.Context, options ListObjectIns
 			instance.FrozenAt = item.Data.Status.FrozenAt
 			instance.FrozenScope = item.Data.Status.FrozenScope
 			instance.LastStartedAt = item.Data.Status.LastStartedAt
+			instance.StoppedAt = setTimeOrEmpty(item.Data.Status.StoppedAt)
 			instance.UpdatedAt = item.Data.Status.UpdatedAt
 			instance.ResourceSummary = summarizeResourceStatuses(item.Data.Status.Resources)
 		}
 		if item.Data.Monitor != nil {
 			instance.MonitorState = item.Data.Monitor.State
+			instance.Issues, instance.IssuesTruncated = boundedIssues(item.Data.Monitor.Issues)
 			instance.GlobalExpect = item.Data.Monitor.GlobalExpect
 			instance.LocalExpect = item.Data.Monitor.LocalExpect
 			instance.OrchestrationID = item.Data.Monitor.OrchestrationID

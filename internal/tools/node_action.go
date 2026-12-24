@@ -77,7 +77,7 @@ func RegisterNodeActionTools(registrar *Registrar, service *core.Service) error 
 		&mcp.Tool{
 			Name:  "drain_node",
 			Title: "Drain node",
-			Description: "Drain one OpenSVC node before a maintenance: its daemon freezes the node, then shuts down every svc instance it holds, its standby resources too. Returns instances_up, the svc instances up, warn or stdby up on the node before the drain, the ones it stops. " +
+			Description: "Drain one OpenSVC node before a maintenance: its daemon freezes the node, then shuts down every svc instance it holds, its standby resources too. Returns instances_up, the svc instances up, warn or stdby up on the node before the drain, the ones it stops. As of v3.0.3, the shutdowns run the stop triggers, and a blocking one that fails fails the shutdown of its instance; before, they run none. " +
 				"The shutdown does not mark the instances stopped: an ha service moves to another node while this one is frozen; a service orchestrated no or start stays down, and does not start again, even after the unfreeze. The node stays frozen after the drain: unfreeze_node is the next step, after the maintenance. The daemon refuses with 409 a drain already asked. " +
 				"The MCP follows the orchestration, wait_seconds, and returns completed with its state, succeeded or failed, and error, then the node monitor_state, local_expect and frozen_at read again; a drain of several services often outlasts the wait: completed false is then normal, follow it with get_node_status until local_expect is none, or list_daemon_orchestrations. " +
 				nodeActionRoot,

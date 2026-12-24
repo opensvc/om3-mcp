@@ -137,8 +137,8 @@ type DaemonDNSSubsystem struct {
 	// times and the address empty.
 	RefreshedAt  *string `json:"refreshed_at,omitempty" jsonschema:"when the zones of the node first held every instance of the node since the daemon started, or node.rejoin_grace_period elapsed; empty until then; absent when the daemon answering, provenance.served_by, is of before v3.0.0-rc76; empty too for a node of before v3.0.0-rc76 read through a newer daemon, which status.agent_version tells"`
 	CompletedAt  *string `json:"completed_at,omitempty" jsonschema:"when the zones of the node were first complete since the daemon started: refreshed, every peer refreshed or known from the records the daemon saved, and the nameserver of the node asked once, which may outlast node.rejoin_grace_period. The daemon serves the zones from then on, on primary when it is not empty; empty until then; absent when the daemon answering, provenance.served_by, is of before v3.0.0-rc76; empty too for a node of before v3.0.0-rc76 read through a newer daemon, which status.agent_version tells"`
-	Primary      *string `json:"primary,omitempty" jsonschema:"the address the daemon bound to serve the zones on, as 127.0.0.1:953: it refuses every query there while completed_at is empty. Empty when the port could not be bound, primary_error saying why, or when listener.dns_port is negative, no nameserver being served, with no error; absent when the daemon answering, provenance.served_by, is of before v3.0.0-rc76; empty too for a node of before v3.0.0-rc76 read through a newer daemon, which status.agent_version tells"`
-	PrimaryError string  `json:"primary_error,omitempty" jsonschema:"why the daemon could not bind the port of the zones, as an address already in use, or, bound, that its port is not privileged, so any user of the node may bind it while the daemon is down; at most 512 code points, a cut one ending with …; absent otherwise"`
+	Primary      *string `json:"primary,omitempty" jsonschema:"the address the daemon bound to serve the zones on, as 127.0.0.1:335, its port 953 by default before v3.0.1: it refuses every query there while completed_at is empty. Empty when the daemon does not serve them, primary_error saying why; before v3.0.1, a negative listener.dns_port gives no error, and a cluster.dns naming no nameserver does not keep the daemon from binding it; absent when the daemon answering, provenance.served_by, is of before v3.0.0-rc76; empty too for a node of before v3.0.0-rc76 read through a newer daemon, which status.agent_version tells"`
+	PrimaryError string  `json:"primary_error,omitempty" jsonschema:"why the daemon does not serve the zones, as its port already in use, or, as of v3.0.1, cluster.dns naming no nameserver or listener.dns_port negative, both a choice of the configuration, or, serving them, that its port is not privileged, so any user of the node may bind it while the daemon is down; at most 512 code points, a cut one ending with …; absent otherwise"`
 }
 
 type DaemonCollectorSubsystem struct {
@@ -147,6 +147,9 @@ type DaemonCollectorSubsystem struct {
 	CreatedAt    string                  `json:"created_at" jsonschema:"the subsystem creation timestamp reported by OpenSVC"`
 	UpdatedAt    string                  `json:"updated_at" jsonschema:"the subsystem update timestamp reported by OpenSVC"`
 	Endpoint     DaemonCollectorEndpoint `json:"endpoint" jsonschema:"credential-safe projection of the collector URL reported by OpenSVC"`
+	Speaker      string                  `json:"speaker,omitempty" jsonschema:"the node this one takes for the speaker, the one sending the data of the cluster to the collector; absent when none, and from daemons before v3.0.0-rc61"`
+	// UnreachableSince is set by the speaker only.
+	UnreachableSince string `json:"unreachable_since,omitempty" jsonschema:"when the speaker found the collector unreachable, a name not resolved or a connection refused: the scheduler holds the jobs feeding the collector meanwhile; absent once it answers, on the other nodes, and from daemons before v3.0.0-rc68"`
 }
 
 type DaemonCollectorEndpoint struct {
@@ -215,7 +218,9 @@ type daemonDNSStatus struct {
 
 type daemonCollectorStatus struct {
 	daemonSubsystemStatus
-	URL string `json:"url"`
+	URL              string `json:"url"`
+	Speaker          string `json:"speaker"`
+	UnreachableSince string `json:"unreachable_since"`
 }
 
 type daemonSchedulerStatus struct {
@@ -458,11 +463,12 @@ type clusterStatusResponse struct {
 			// with instances.
 			Instance map[string]struct {
 				Monitor *struct {
-					State          string `json:"state"`
-					StateUpdatedAt string `json:"state_updated_at"`
-					StateReason    string `json:"state_reason"`
-					GlobalExpect   string `json:"global_expect"`
-					LocalExpect    string `json:"local_expect"`
+					State          string   `json:"state"`
+					StateUpdatedAt string   `json:"state_updated_at"`
+					StateReason    string   `json:"state_reason"`
+					Issues         []string `json:"issues"`
+					GlobalExpect   string   `json:"global_expect"`
+					LocalExpect    string   `json:"local_expect"`
 				} `json:"monitor"`
 				Status *clusterInstanceStatus `json:"status"`
 				Config *struct {
@@ -536,6 +542,7 @@ func daemonSubsystems(raw clusterNodeDaemon) DaemonSubsystems {
 		result.Collector = &DaemonCollectorSubsystem{
 			State: value.State, ConfiguredAt: value.ConfiguredAt, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 			Endpoint: daemonCollectorEndpoint(value.URL),
+			Speaker:  value.Speaker, UnreachableSince: setTimeOrEmpty(value.UnreachableSince),
 		}
 	}
 	if value := raw.Scheduler; value != nil {

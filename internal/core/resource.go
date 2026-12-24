@@ -63,6 +63,7 @@ type ObjectResourceStatus struct {
 	LogsTruncated    bool                  `json:"logs_truncated" jsonschema:"whether additional resource status messages were omitted"`
 	StartBlocker     *ResourceStartBlocker `json:"start_blocker,omitempty" jsonschema:"what would refuse a start of the resource on this node now; absent when nothing would, or with a daemon that does not report it"`
 	ConfigError      string                `json:"config_error,omitempty" jsonschema:"the configuration error the undef status of the resource is due to, its start refusing that configuration; absent when there is none, or with a daemon that does not report it"`
+	RPOBreachedAt    string                `json:"rpo_breached_at,omitempty" jsonschema:"when the copy this resource keeps on the node breaches, or breached, its recovery point objective: past it, this node taking over would lose more data than allowed; absent when it keeps none, and from daemons before v3.0.0-rc42"`
 	// ConfiguredHolds and Holds are what the resource holds, as configured
 	// and as found running, bounded as get_instance_status bounds them.
 	ConfiguredHolds map[string][]string `json:"configured_holds,omitzero" jsonschema:"bounded values the resource holds on the node publishing the configuration, or on every node when shared, as configured, by class code: mnt a mount point, bdev a block device, vg, lv, zpool, zfs, md, file, dm, drbd, rbd, diskid, ctr a container name, ip, export, vol a volume used alone, svol a volume shared, which two objects may both hold, a class of a newer daemon said as it is, values sorted: a configuration of another object holding one of them on the same node is refused; none for a disabled resource; absent when none, and from daemons before v3.0.0-rc54"`
@@ -96,6 +97,7 @@ type ResourceStatusFlags struct {
 	Optional bool `json:"optional" jsonschema:"the exact optional flag reported in the resource status section"`
 	Standby  bool `json:"standby" jsonschema:"the exact standby flag reported in the resource status section"`
 	Encap    bool `json:"encap" jsonschema:"the exact encapsulation flag reported in the resource status section"`
+	Stopped  bool `json:"stopped,omitempty" jsonschema:"true when the resource was stopped on purpose: the daemon does not start it again on its own; absent when false"`
 	// DependsOnPeers is left out when false, as the daemon does.
 	DependsOnPeers bool `json:"depends_on_peers,omitempty" jsonschema:"true when the status reads a state the actions of the peer instances change, as a scsi reservation or the roles of a replicated device: the daemon evaluates it again when a peer instance status changes; absent when false, and from daemons before v3.0.0-rc42"`
 }
@@ -132,6 +134,7 @@ type daemonResourceStatus struct {
 	Optional    bool           `json:"optional"`
 	Standby     bool           `json:"standby"`
 	Encap       bool           `json:"encap"`
+	Stopped     bool           `json:"stopped"`
 	Subset      string         `json:"subset"`
 	Tags        []string       `json:"tags"`
 	Info        IPResourceInfo `json:"info"`
@@ -144,6 +147,7 @@ type daemonResourceStatus struct {
 	ConfigError    string                `json:"config_error"`
 	Holds          map[string][]string   `json:"holds"`
 	DependsOnPeers bool                  `json:"depends_on_peers"`
+	RPOBreachedAt  string                `json:"rpo_breached_at"`
 }
 
 func (s *daemonResourceStatus) UnmarshalJSON(data []byte) error {
@@ -250,6 +254,7 @@ func (s *Service) ListObjectResources(ctx context.Context, options ListObjectRes
 			resource.StatusFlags = &ResourceStatusFlags{
 				Disable: item.Data.Status.Disable, Monitor: item.Data.Status.Monitor, Optional: item.Data.Status.Optional,
 				Standby: item.Data.Status.Standby, Encap: item.Data.Status.Encap,
+				Stopped:        item.Data.Status.Stopped,
 				DependsOnPeers: item.Data.Status.DependsOnPeers,
 			}
 			var truncated bool
@@ -265,6 +270,7 @@ func (s *Service) ListObjectResources(ctx context.Context, options ListObjectRes
 			resource.Logs = append([]ResourceLogEntry{}, logs...)
 			resource.StartBlocker = item.Data.Status.StartBlocker
 			resource.ConfigError = item.Data.Status.ConfigError
+			resource.RPOBreachedAt = setTimeOrEmpty(item.Data.Status.RPOBreachedAt)
 		}
 		sort.Strings(resource.Tags)
 		resources = append(resources, resource)

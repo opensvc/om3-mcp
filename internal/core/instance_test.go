@@ -221,3 +221,17 @@ func TestRefreshInstanceStatusRejectsInvalidTimeoutBeforeDaemonCall(t *testing.T
 		t.Fatalf("daemon was called before validation: %+v", client)
 	}
 }
+
+func TestListObjectInstancesGivesTheStopAndTheIssues(t *testing.T) {
+	instances, err := New(&recordingJSONGetter{t: t, path: "/api/instance", query: url.Values{"path": {"prod/svc/app"}}, payload: `{"items":[{"meta":{"node":"n1","object":"prod/svc/app","rid":"sync#1"},"data":{"monitor":` + daemonMonitorJSON + `,"status":` + daemonStatusJSON + `}},{"meta":{"node":"n2","object":"prod/svc/app"},"data":{"monitor":{"state":"idle"},"status":{"avail":"up","stopped_at":"0001-01-01T00:00:00Z"}}}]}`}).
+		ListObjectInstances(context.Background(), ListObjectInstancesOptions{Path: "prod/svc/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := instances.Instances[0]; first.StoppedAt != daemonAtJSON || len(first.Issues) != 1 {
+		t.Errorf("instance %+v", first)
+	}
+	if second := instances.Instances[1]; second.StoppedAt != "" || second.Issues != nil {
+		t.Errorf("instance neither stopped nor with issues %+v", second)
+	}
+}

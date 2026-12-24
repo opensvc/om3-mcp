@@ -180,7 +180,7 @@ are representative and will differ between calls.
 | `list_node_drivers` | Yes | No | `root` |
 | `get_node_daemon_metrics` | Yes | No | OpenSVC JWT; daemon endpoint policy |
 | `probe_node_reachability` | Yes | No | `root` |
-| `get_node_logs` | Yes | No | `root` |
+| `get_node_logs` | Yes | No | `root`; from v3.0.0-rc54, `guest` or higher on a namespace for the entries of its objects |
 | `list_node_network_reservations` | Yes | No | `root` |
 | `list_node_locks` | Yes | No | `root` |
 | `get_node_drbd_config` | Yes | No | `root` |
@@ -193,7 +193,7 @@ are representative and will differ between calls.
 | `get_object_data_key` | Yes | No | `guest` or higher on the namespace of the cfg; sec and usr refused |
 | `list_object_instances` | Yes | No | Visibility on the object namespace |
 | `get_instance_status` | Yes | No | Namespace `guest` or higher |
-| `get_instance_logs` | Yes | No | `root` |
+| `get_instance_logs` | Yes | No | Namespace `guest` or higher; `root` before v3.0.0-rc54 |
 | `list_instance_sync_snapshots` | Yes | No | Namespace `guest` or higher |
 | `get_instance_resource_file` | Yes | No | `root` |
 | `refresh_instance_status` | No | No | `operator`, `admin`, or `root` |

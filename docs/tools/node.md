@@ -256,7 +256,11 @@ limiter, the DNS nameservers (at most 32), the scheduler running jobs and
 concurrency limit, and the instance-monitor runner concurrency limit. The
 collector URL is not returned verbatim: its scheme and host are exposed, while
 user information, non-root paths, queries, and fragments are omitted and
-reported through redaction flags.
+reported through redaction flags. The collector also gives `speaker`, the node
+this one takes for the one sending the data of the cluster to the collector,
+from v3.0.0-rc61, and, on the speaker, `unreachable_since`, when it found the
+collector unreachable, from v3.0.0-rc68: the scheduler holds the jobs feeding
+it meanwhile. Each is absent when there is none.
 
 From v3.0.0-rc76, the DNS subsystem also says how far the daemon is in
 serving the zones of the cluster to the nameserver of the node:
@@ -265,8 +269,8 @@ serving the zones of the cluster to the nameserver of the node:
 |---|---|
 | `refreshed_at` | When the zones of the node first held every instance of the node since the daemon started, or `node.rejoin_grace_period` elapsed; empty until then |
 | `completed_at` | When the zones were first complete since the daemon started: refreshed, every peer refreshed or known from the records the daemon saved, and the nameserver of the node asked once, which may outlast `node.rejoin_grace_period`. The daemon serves them from then on, on `primary` when it is not empty; empty until then |
-| `primary` | The address the daemon bound to serve the zones on, such as `127.0.0.1:953`: it refuses every query there while `completed_at` is empty. Empty when the port could not be bound, `primary_error` saying why, or when `listener.dns_port` is negative, no nameserver being served, with no error |
-| `primary_error` | Why the daemon could not bind the port, as an address already in use, or, bound, that its port is not privileged, so any user of the node may bind it while the daemon is down; at most 512 code points, a cut one ending with `…`; absent otherwise |
+| `primary` | The address the daemon bound to serve the zones on, such as `127.0.0.1:335`, its port 953 by default before v3.0.1: it refuses every query there while `completed_at` is empty. Empty when the daemon does not serve them, `primary_error` saying why; before v3.0.1, a negative `listener.dns_port` gives no error, and a `cluster.dns` naming no nameserver does not keep the daemon from binding it |
+| `primary_error` | Why the daemon does not serve the zones, as its port already in use, or, as of v3.0.1, `cluster.dns` naming no nameserver or `listener.dns_port` negative, both a choice of the configuration, or, serving them, that its port is not privileged, so any user of the node may bind it while the daemon is down; at most 512 code points, a cut one ending with `…`; absent otherwise |
 
 The daemon publishes the two times as the zero time until then, which the
 tool gives empty. The cluster status is the one of the daemon answering,
@@ -1270,7 +1274,9 @@ The endpoint reads journald entries selected by `_COMM=om`. It does not filter
 by systemd unit: an entry may have `systemd_unit=opensvc-server.service`, or it
 may come from another `om` execution. It does not include messages emitted by
 the systemd manager about the service or workload stdout and stderr. OpenSVC
-requires the global `root` grant for this endpoint.
+requires the global `root` grant for this endpoint. From v3.0.0-rc54, a role on a
+namespace reads it too, the daemon leaving out the entries of the other objects,
+of the daemon and of the node: fewer than `lines` may then come back.
 
 | Input | Required | Default | Bounds | Meaning |
 |---|---:|---:|---:|---|
@@ -1280,16 +1286,29 @@ requires the global `root` grant for this endpoint.
 | `exec_id` | No | — | Canonical UUID | `EXEC_ID` filter |
 | `session_id` | No | — | Canonical UUID | `SESSION_ID` filter |
 | `orchestration_id` | No | — | Canonical UUID | `ORCHESTRATION_ID` filter |
+| `since`, `until` | No | — | Negative duration, as `-30m`, or RFC 3339 time, at most 64 characters; `until` requires `since`; an hour at most, 24 hours with a filter | Window read, up to now without `until` |
 
 The ids are sent in lower case, as the daemon logs them.
+
+`since` and `until` bound the read in time, the `lines` being then the last
+ones of the window: move both back to read further. The daemon reads every
+entry of a window to give its last lines, 320 MB in more than 15 seconds for a
+day of a node of dev5 on 2026-12-24: the window of a whole node is an hour at
+most, and the one of the entries a filter selects 24 hours.
+
+The MCP counts a duration from its own clock and sends the time, which the
+output gives. A daemon of before v3.0.0-rc77 ignores both and answers its last
+lines: an entry the journal times out of the window, but for the 2 seconds its
+rounding takes, fails the read, the error saying so, rather than being taken
+for one of the window.
 
 The MCP requests one extra entry to detect omission of older entries. It
 consumes the SSE stream to EOF, retains at most `lines` entries in chronological
 order, and returns ordinary JSON. `follow` is always `false`.
 
 The output contains `provenance`, `node`, the effective `lines`, `count`,
-`entries`, `truncated`, and `ids` (the id filters applied); `component`
-appears when requested. Each entry contains `timestamp`, `message`,
+`entries`, `truncated`, and `ids` (the id filters applied); `component`,
+`since` and `until` appear when requested. Each entry contains `timestamp`, `message`,
 `message_truncated`, and optional `level`, `priority`, `component`,
 `systemd_unit`, `object_path`, `resource_id`, `session_id`, `exec_id`,
 `event_id`, `request_id`, and `orchestration_id`. `session_id` is read from

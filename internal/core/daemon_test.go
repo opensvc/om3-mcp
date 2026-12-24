@@ -214,3 +214,21 @@ func TestNodeConfigFactsBoundLabels(t *testing.T) {
 		t.Fatalf("an absent label map must be an empty object: %#v", empty)
 	}
 }
+
+func TestGetNodeStatusGivesTheCollectorUnreachable(t *testing.T) {
+	for payload, want := range map[string]string{
+		`,"speaker":"n1","unreachable_since":"2026-12-24T10:00:00Z"`: "n1 2026-12-24T10:00:00Z",
+		`,"speaker":"n2"`: "n2 ",
+		``:                " ",
+	} {
+		client := &fakeJSONGetter{t: t, payload: `{"cluster":{"config":{"nodes":["n1"]},"node":{"n1":{"daemon":{"collector":{"url":"https://c/"` + payload + `}}}}}}`}
+		status, err := New(client).GetNodeStatus(context.Background(), "n1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector := status.Daemon.Subsystems.Collector
+		if got := collector.Speaker + " " + collector.UnreachableSince; got != want {
+			t.Errorf("collector %q, want %q", got, want)
+		}
+	}
+}

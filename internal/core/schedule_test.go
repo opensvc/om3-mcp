@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
@@ -209,5 +210,29 @@ func TestListSchedulesSaysATaskNotScheduled(t *testing.T) {
 				t.Errorf("task not scheduled: %#v", entry)
 			}
 		})
+	}
+}
+
+// The item is what the api of om3 v3.0.3 writes, which does not tell that one
+// instance runs the action: the configuration of the instance does.
+func TestListSchedulesGivesTheEventsAndTheReason(t *testing.T) {
+	read := func(on string) ScheduleEntry {
+		t.Helper()
+		client := &recordingJSONGetter{t: t, path: "/api/node/name/n1/schedule", query: url.Values{}, payload: `{"kind":"ScheduleList","items":[{"kind":"ScheduleItem","meta":{"node":"n1","object":""},"data":{"action":"pusharray","key":"array#1.schedule","last_run_at":null,"max_parallel":0,"next_run_at":null,"on":[` + on + `],"pace":"@30s","reason":"runs on n2","require":"","require_collector":true,"require_provisioned":false,"schedule":""}}]}`}
+		schedules, err := New(client).ListSchedules(context.Background(), ListSchedulesOptions{Scope: ScheduleScopeNode, Node: "n1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return schedules.Schedules[0]
+	}
+	schedule := read(`"NetworkPeersUpdated,name=backend1"`)
+	if schedule.Scheduled || len(schedule.On) != 1 || schedule.OnTruncated || schedule.Pace != "@30s" || schedule.Reason != "runs on n2" {
+		t.Errorf("schedule %+v", schedule)
+	}
+	if encoded, _ := json.Marshal(schedule); strings.Contains(string(encoded), "one_instance") {
+		t.Errorf("one_instance given, which the daemon does not: %s", encoded)
+	}
+	if schedule := read(strings.TrimSuffix(strings.Repeat(`"e",`, 21), ",")); len(schedule.On) != maxScheduleEvents || !schedule.OnTruncated {
+		t.Errorf("events cut without telling: %+v", schedule)
 	}
 }

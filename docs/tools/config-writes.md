@@ -72,7 +72,8 @@ query, applied by the daemon in this order:
   its type or `disable`, or its section deleted, while the resource is up on
   a node, to be stopped first; 409 when the configuration changed between
   its read and its write, when a value is held by a resource of another
-  object on the same node, or when a size changes during a resize.
+  object on the same node, when a size changes during a resize, or, as of
+  v3.0.3, when the object is being deleted or purged.
 - **Result.** `is_changed`, and `outcome` `unchanged` when the operations
   left the configuration as it was; `last_modified`, the `OM-Last-Modified`
   time of the configuration; the `warnings` of the daemon; and the keywords

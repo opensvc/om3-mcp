@@ -142,8 +142,11 @@ every resource of the instance, and `shutdown_instance` without `rids` too.
   right to start again a resource a stop with `rid` stopped. It takes `rids`
   and `disable_rollback`, as `start_instance`. Not destructive.
 - `shutdown_instance` stops every resource, the standby ones a stop leaves
-  up too, interrupts the data syncs and runs the pre and post shutdown
-  triggers: what precedes the shutdown of the node. Not flagging the
+  up too, and interrupts the data syncs: what precedes the shutdown of the
+  node. As of v3.0.3, it runs the stop triggers, `pre_stop`,
+  `blocking_pre_stop`, `post_stop` and `blocking_post_stop`, those of the
+  resources, and those of `DEFAULT` once around them; a blocking one that
+  fails fails the shutdown. A daemon before runs no trigger. Not flagging the
   instance stopped, on an object `orchestrate=ha` it is undone at once: the
   daemon, seeing the instance down without the flag, starts it again here
   when the node leads the placement, or fails over. The MCP does not refuse

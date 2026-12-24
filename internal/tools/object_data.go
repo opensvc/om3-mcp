@@ -39,7 +39,7 @@ type ObjectCertificateCreationOutput = core.ObjectCertificateCreation
 type ObjectCertificateRenewalOutput = core.ObjectCertificateRenewal
 
 // dataKeyWriteRights tells the agent the rights a key write requires.
-const dataKeyWriteRights = "Requires admin on the object namespace; for a usr, holding every grant of the user too, or root, else the daemon refuses with 403."
+const dataKeyWriteRights = "As of v3.0.3, the daemon refuses with 409 a write meeting another write of the object, to be sent again, or its delete or purge, not to be, and with 404 an object deleted meanwhile. Requires admin on the object namespace; for a usr, holding every grant of the user too, or root, else the daemon refuses with 403."
 
 // RegisterObjectDataActionTools registers the tools that write the keys of
 // cfg, sec and usr objects and the certificates of sec objects. They are

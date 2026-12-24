@@ -302,3 +302,15 @@ func TestScanNodeSCSINarrowsAsOm3Does(t *testing.T) {
 		}
 	}
 }
+
+// Every refresh is sent to an operation of the API: contract/routes.txt
+// holds those the tests send.
+func TestRunNodeRefreshSendsEachRefresh(t *testing.T) {
+	zero := 0
+	for _, refresh := range []NodeRefresh{NodeRefreshCapabilities, NodeRefreshHardware, NodeRefreshDisks, NodeRefreshPackages} {
+		client := &nodeActionClient{monitors: []string{"idle|none|"}, execs: []string{execRecord("succeeded", &zero, true, "")}}
+		if _, err := New(client).RunNodeRefresh(context.Background(), "n1", refresh, NodeRefreshOptions{}); err != nil || client.posts[0] != "/api/node/name/n1/action/"+string(refresh) {
+			t.Errorf("%s: %v %v", refresh, client.posts, err)
+		}
+	}
+}

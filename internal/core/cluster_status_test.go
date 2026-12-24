@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +93,7 @@ func TestGetClusterStatusPreservesFactsAndExactValues(t *testing.T) {
 	if !hasExactValueCount(result.Objects.StateCounts.Availability, "UP-CUSTOM", 1) || !hasExactValueCount(result.Objects.StateCounts.PlacementState, "elsewhere", 1) {
 		t.Errorf("exact state counts = %+v", result.Objects.StateCounts)
 	}
-	if len(object.InstanceMonitors) != 1 || object.InstanceMonitors[0] != (ClusterStatusInstanceMonitor{Node: "node-c", State: "provision failed", StateUpdatedAt: "2026-09-23T09:13:00Z", StateReason: "raw reason", GlobalExpect: "none"}) || object.InstanceMonitorsTotal != 1 || object.InstanceMonitorsTruncated || result.Objects.InstanceMonitorsTruncated {
+	if len(object.InstanceMonitors) != 1 || !reflect.DeepEqual(object.InstanceMonitors[0], ClusterStatusInstanceMonitor{Node: "node-c", State: "provision failed", StateUpdatedAt: "2026-09-23T09:13:00Z", StateReason: "raw reason", GlobalExpect: "none"}) || object.InstanceMonitorsTotal != 1 || object.InstanceMonitorsTruncated || result.Objects.InstanceMonitorsTruncated {
 		t.Errorf("instance monitors not idle = %+v (total %d, truncated %v, page truncated %v)", object.InstanceMonitors, object.InstanceMonitorsTotal, object.InstanceMonitorsTruncated, result.Objects.InstanceMonitorsTruncated)
 	}
 	// Instances of actor objects only, idle included; a non-actor or an
@@ -299,5 +300,28 @@ func TestClusterStatusArbitratorsLeaveTheCredentialsOut(t *testing.T) {
 	})
 	if len(list.Items) != 2 || list.Items[0].URL != "https://arb.example:1215" || list.Items[1].URL != "https://arb-b" {
 		t.Fatalf("got %+v", list)
+	}
+}
+
+func TestClusterStatusGivesTheIssuesOfIdleInstances(t *testing.T) {
+	issues, _ := json.Marshal([]string{strings.Repeat("é", 600), "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"})
+	client := &fakeJSONGetter{t: t, payload: `{"cluster":{"node":{"n1":{
+		"instance":{"prod/svc/app":{"monitor":{"state":"idle","issues":` + string(issues) + `}},"prod/svc/web":{"monitor":{"state":"idle"}}}
+	}},"object":{"prod/svc/app":{"avail":"down"},"prod/svc/web":{"avail":"up"}}}}`}
+	result, err := New(client).GetClusterStatus(context.Background(), GetClusterStatusOptions{ObjectLimit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := result.Objects.Items[0]
+	if app.InstanceMonitorsTotal != 1 || app.InstanceMonitors[0].State != "idle" || len(app.InstanceMonitors[0].Issues) != maxInstanceIssues || len([]rune(app.InstanceMonitors[0].Issues[0])) != maxInstanceIssueRunes || !app.InstanceMonitors[0].IssuesTruncated {
+		t.Errorf("instance idle with issues %+v", app.InstanceMonitors)
+	}
+	// The count covers the pages not read, which no state count tells of.
+	result, err = New(client).GetClusterStatus(context.Background(), GetClusterStatusOptions{ObjectCursor: "prod/svc/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if web := result.Objects.Items[0]; web.InstanceMonitorsTotal != 0 || result.Objects.StateCounts.InstancesWithIssues != 1 {
+		t.Errorf("instance idle without issue listed, or the one of the other page not counted: %+v %+v", web, result.Objects.StateCounts)
 	}
 }

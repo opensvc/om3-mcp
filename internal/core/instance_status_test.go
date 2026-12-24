@@ -787,3 +787,58 @@ func TestGetInstanceStatusPointsAFailedStateToTheLogs(t *testing.T) {
 		}
 	}
 }
+
+// The blocks below are what om3 v3.0.3 writes, encoded by its own types.
+const (
+	daemonScheduleConfigJSON = `{"action":"run","schedule":"","key":"task#1.schedule","max_parallel":0,"require_collector":false,"require_provisioned":false,"on":["NetworkPeersUpdated,name=backend1"],"pace":"@30s","one_instance":true}`
+	daemonConfigJSON         = `{"csum":"c1","priority":0,"scope":["n1"],"updated_at":"2026-12-24T10:00:00Z","schedules":[` + daemonScheduleConfigJSON + `],"drpnodes":["n9","n8"],"orchestrate":"","placement_policy":"","resource":null,"stonith":false,"subset":null,"is_disabled":false}`
+	daemonMonitorJSON        = `{"global_expect":"init","global_expect_updated_at":"0001-01-01T00:00:00Z","global_expect_options":null,"is_leader":false,"is_ha_leader":false,"local_expect":"init","local_expect_updated_at":"0001-01-01T00:00:00Z","orchestration_id":"00000000-0000-0000-0000-000000000000","orchestration_is_done":false,"session_id":"00000000-0000-0000-0000-000000000000","state":"idle","state_updated_at":"2026-12-24T10:00:00Z","issues":["purged at T, this version of the config deleted"],"monitor_action_executed_at":"0001-01-01T00:00:00Z","preserved":false,"updated_at":"2026-12-24T10:00:00Z"}`
+	daemonResourceJSON       = `{"label":"l","status":"warn","type":"sync.rsync","provisioned":{"mtime":"0001-01-01T00:00:00Z","state":"undef"},"stopped":true,"rpo_breached_at":"2026-12-24T10:00:00Z"}`
+	daemonStatusJSON         = `{"avail":"up","frozen_at":"0001-01-01T00:00:00Z","last_started_at":"0001-01-01T00:00:00Z","overall":"undef","provisioned":"undef","resource":{"sync#1":` + daemonResourceJSON + `},"status_group":{"ip":"up","sync":"warn"},"stopped_at":"2026-12-24T10:00:00Z","updated_at":"2026-12-24T10:00:00Z","config_csum":"c0","usage":{"used":512,"size":1024,"measured_at":"2026-12-24T10:00:00Z"},"rpo_breached_at":"2026-12-24T10:00:00Z"}`
+	daemonAtJSON             = "2026-12-24T10:00:00Z"
+)
+
+func TestGetInstanceStatusGivesTheFieldsOfRecentDaemons(t *testing.T) {
+	endpoint := "/api/node/name/n1/instance/path/prod/svc/app"
+	read := func(config, monitor, status string) InstanceStatusSnapshot {
+		t.Helper()
+		client := &recordingJSONGetter{t: t, path: endpoint, query: url.Values{}, payload: `{"kind":"InstanceItem","meta":{"node":"n1","object":"prod/svc/app"},"data":{"config":` + config + `,"monitor":` + monitor + `,"status":` + status + `}}`}
+		result, err := New(client).GetInstanceStatus(context.Background(), GetInstanceStatusOptions{Path: "prod/svc/app", Node: "n1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	// The null maps of a configuration with no resource are left out here:
+	// this test is about the fields beside.
+	config := strings.NewReplacer(`"resource":null,`, "", `"subset":null,`, "").Replace(daemonConfigJSON)
+	result := read(config, daemonMonitorJSON, daemonStatusJSON)
+	if strings.Join(result.Config.DRPNodes, ",") != "n9,n8" {
+		t.Errorf("drpnodes %v, want the order of the configuration", result.Config.DRPNodes)
+	}
+	if schedule := result.Config.Schedules[0]; len(schedule.On) != 1 || schedule.On[0] != "NetworkPeersUpdated,name=backend1" || schedule.Pace != "@30s" || !schedule.OneInstance {
+		t.Errorf("schedule %+v", schedule)
+	}
+	if len(result.Monitor.Issues) != 1 || !strings.HasPrefix(result.Monitor.Issues[0], "purged at T") {
+		t.Errorf("issues %v", result.Monitor.Issues)
+	}
+	status := result.Status
+	if status.StatusGroup["ip"] != "up" || status.StatusGroup["sync"] != "warn" || status.ConfigCsum != "c0" || status.RPOBreachedAt == nil || *status.RPOBreachedAt != daemonAtJSON {
+		t.Errorf("status %+v", status)
+	}
+	if status.Usage == nil || status.Usage.Used != 512 || status.Usage.Size != 1024 || *status.Usage.MeasuredAt != daemonAtJSON {
+		t.Errorf("usage %+v", status.Usage)
+	}
+	if rpo := status.Resources["sync#1"].RPOBreachedAt; rpo == nil || *rpo != daemonAtJSON {
+		t.Errorf("rpo of the resource %v", rpo)
+	}
+
+	// A daemon that publishes none of them gives none of them.
+	old := read(`{"csum":"c1","priority":0,"scope":["n1"]}`, "null", `{"avail":"up","overall":"up","provisioned":"true","resources":{"ip#1":{"type":"ip.host","label":"l","status":"up","provisioned":{"state":"true"}}}}`)
+	encoded, _ := json.Marshal(old)
+	for _, name := range []string{"drpnodes", "issues", "status_group", "config_csum", "usage", "rpo_breached_at"} {
+		if strings.Contains(string(encoded), `"`+name+`"`) {
+			t.Errorf("%s given for a daemon that does not: %s", name, encoded)
+		}
+	}
+}
