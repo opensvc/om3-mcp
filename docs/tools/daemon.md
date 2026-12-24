@@ -71,12 +71,12 @@ aggregate page text to 128 Ki runes. Each shortened field has a corresponding
   "node": "node-a",
   "states": ["failed", "running"],
   "origins": ["api", "scheduler"],
-  "object_path": "prod/svc/redis",
+  "path": "prod/svc/redis",
   "limit": 20
 }
 ```
 
-`node` is required; the filters are optional. `node` and `object_path` must
+`node` is required; the filters are optional. `node` and `path` must
 be exact values, not selectors. `session_id`, `orchestration_id`, and `exec_id`, when present, must
 be canonical UUIDs. At most 16 exact state values and 16 exact origin values
 are accepted. Unknown state and origin strings are forwarded and preserved.
@@ -152,7 +152,7 @@ endpoint requires the OpenSVC `root` grant.
 The MCP forwards repeated `state` filters and an optional `selector` query.
 Although the API parameter is named `selector`, the daemon implementation
 matches it as one exact object path; the MCP therefore exposes it as
-`object_path` and rejects wildcard syntax.
+`path` and rejects wildcard syntax.
 
 Ended orchestrations are retained by the daemon for approximately one hour,
 up to 1,000 records; running records are not removed by those retention
@@ -179,7 +179,7 @@ page text to 128 Ki runes. Truncated fields carry explicit flags.
 {
   "node": "node-a",
   "states": ["failed", "running"],
-  "object_path": "prod/svc/redis",
+  "path": "prod/svc/redis",
   "limit": 20
 }
 ```

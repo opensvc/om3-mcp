@@ -60,12 +60,12 @@ func TestGetContainerLogs(t *testing.T) {
 	}
 
 	result, err := New(client).GetContainerLogs(context.Background(), GetContainerLogsOptions{
-		Path: " example/svc/cache ", Node: " node-a ", ResourceID: " container#redis ",
+		Path: " example/svc/cache ", Node: " node-a ", RID: " container#redis ",
 	})
 	if err != nil {
 		t.Fatalf("get container logs: %v", err)
 	}
-	if client.calls != 1 || result.Object.Path != "example/svc/cache" || result.Node != "node-a" || result.ResourceID != "container#redis" || result.Lines != defaultGetContainerLogsLines {
+	if client.calls != 1 || result.Object.Path != "example/svc/cache" || result.Node != "node-a" || result.RID != "container#redis" || result.Lines != defaultGetContainerLogsLines {
 		t.Fatalf("got unexpected container logs %+v client=%+v", result, client)
 	}
 	if result.Content != "Redis starting\nReady  �" || result.LineCount != 2 || result.Truncated {
@@ -84,7 +84,7 @@ func TestGetContainerLogsBoundsContent(t *testing.T) {
 	}
 
 	result, err := New(client).GetContainerLogs(context.Background(), GetContainerLogsOptions{
-		Path: "example/svc/cache", Node: "node-a", ResourceID: "container#redis", Lines: 1,
+		Path: "example/svc/cache", Node: "node-a", RID: "container#redis", Lines: 1,
 	})
 	if err != nil {
 		t.Fatalf("get container logs: %v", err)
@@ -100,12 +100,12 @@ func TestGetContainerLogsRejectsInvalidInputBeforeDaemonCall(t *testing.T) {
 		name    string
 		options GetContainerLogsOptions
 	}{
-		{name: "node", options: GetContainerLogsOptions{Path: "example/svc/cache", ResourceID: "container#redis"}},
-		{name: "node path", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "../node-a", ResourceID: "container#redis"}},
+		{name: "node", options: GetContainerLogsOptions{Path: "example/svc/cache", RID: "container#redis"}},
+		{name: "node path", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "../node-a", RID: "container#redis"}},
 		{name: "resource", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "node-a"}},
-		{name: "resource group", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "node-a", ResourceID: "disk#data"}},
-		{name: "resource selector", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "node-a", ResourceID: "container#*"}},
-		{name: "lines", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "node-a", ResourceID: "container#redis", Lines: maxGetContainerLogsLines + 1}},
+		{name: "resource group", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "node-a", RID: "disk#data"}},
+		{name: "resource selector", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "node-a", RID: "container#*"}},
+		{name: "lines", options: GetContainerLogsOptions{Path: "example/svc/cache", Node: "node-a", RID: "container#redis", Lines: maxGetContainerLogsLines + 1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := &containerLogsClient{t: t}
@@ -130,7 +130,7 @@ func TestGetContainerLogsPropagatesStreamError(t *testing.T) {
 		err: want,
 	}
 	_, err := New(client).GetContainerLogs(context.Background(), GetContainerLogsOptions{
-		Path: "example/svc/cache", Node: "node-a", ResourceID: "container#redis",
+		Path: "example/svc/cache", Node: "node-a", RID: "container#redis",
 	})
 	if !errors.Is(err, want) {
 		t.Fatalf("got error %v, want stream error", err)

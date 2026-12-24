@@ -88,9 +88,9 @@ func TestListDaemonOrchestrationsForwardsValidatedNativeFilters(t *testing.T) {
 		payload: daemonOrchestrationPayload,
 	}
 	result, err := New(client).ListDaemonOrchestrations(context.Background(), ListDaemonOrchestrationsOptions{
-		Node:       "node-a",
-		States:     []string{" failed ", "running", "failed"},
-		ObjectPath: " prod/svc/app ",
+		Node:   "node-a",
+		States: []string{" failed ", "running", "failed"},
+		Path:   " prod/svc/app ",
 	})
 	if err != nil {
 		t.Fatalf("list filtered daemon orchestrations: %v", err)
@@ -132,7 +132,7 @@ func TestListDaemonOrchestrationsRejectsInvalidInputsBeforeCallingDaemon(t *test
 		"local alias":     {Node: "_"},
 		"node selector":   {Node: "node*"},
 		"too many states": {Node: "node-a", States: tooManyStates},
-		"object selector": {Node: "node-a", ObjectPath: "prod/svc/*"},
+		"object selector": {Node: "node-a", Path: "prod/svc/*"},
 		"invalid limit":   {Node: "node-a", Limit: maxDaemonOrchestrationLimit + 1},
 		"invalid cursor":  {Node: "node-a", Cursor: base64.RawURLEncoding.EncodeToString([]byte("not-a-uuid"))},
 	}

@@ -208,7 +208,7 @@ type NodeLogEntry struct {
 	Component        string `json:"component,omitempty" jsonschema:"the OpenSVC package or component that emitted the entry"`
 	SystemdUnit      string `json:"systemd_unit,omitempty" jsonschema:"the systemd unit recorded by journald when present"`
 	ObjectPath       string `json:"object_path,omitempty" jsonschema:"the related OpenSVC object path when present"`
-	ResourceID       string `json:"resource_id,omitempty" jsonschema:"the related OpenSVC resource id when present"`
+	ResourceID       string `json:"rid,omitempty" jsonschema:"the related OpenSVC resource id when present"`
 	SessionID        string `json:"session_id,omitempty" jsonschema:"the related OpenSVC session id when present"`
 	ExecID           string `json:"exec_id,omitempty" jsonschema:"the related OpenSVC daemon execution id when present"`
 	EventID          string `json:"event_id,omitempty" jsonschema:"the related OpenSVC event id when present"`

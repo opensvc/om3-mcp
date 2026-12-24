@@ -1310,7 +1310,7 @@ The output contains `provenance`, `node`, the effective `lines`, `count`,
 `entries`, `truncated`, and `ids` (the id filters applied); `component`,
 `since` and `until` appear when requested. Each entry contains `timestamp`, `message`,
 `message_truncated`, and optional `level`, `priority`, `component`,
-`systemd_unit`, `object_path`, `resource_id`, `session_id`, `exec_id`,
+`systemd_unit`, `object_path`, `rid`, `session_id`, `exec_id`,
 `event_id`, `request_id`, and `orchestration_id`. `session_id` is read from
 the `SESSION_ID` field, or `SID` as logged by earlier agents. OpenSVC may omit
 `level`; the journald `priority` is preserved separately when present. A raw

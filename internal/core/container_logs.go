@@ -22,17 +22,17 @@ const (
 var errContainerLogOutputLimit = errors.New("container log output limit reached")
 
 type GetContainerLogsOptions struct {
-	Path       string
-	Node       string
-	ResourceID string
-	Lines      int
+	Path  string
+	Node  string
+	RID   string
+	Lines int
 }
 
 type ContainerLogs struct {
 	Provenance Provenance             `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
 	Object     ClusterObjectReference `json:"object" jsonschema:"the canonical OpenSVC object reference"`
 	Node       string                 `json:"node" jsonschema:"the exact node hosting the queried container resource"`
-	ResourceID string                 `json:"resource_id" jsonschema:"the exact OpenSVC container resource id"`
+	RID        string                 `json:"rid" jsonschema:"the exact OpenSVC container resource id"`
 	Lines      int                    `json:"lines" jsonschema:"the requested maximum number of recent container log records"`
 	LineCount  int                    `json:"line_count" jsonschema:"the number of normalized text lines in content"`
 	Content    string                 `json:"content" jsonschema:"the bounded recent container stdout and stderr log content"`
@@ -48,7 +48,7 @@ func (s *Service) GetContainerLogs(ctx context.Context, options GetContainerLogs
 	if err != nil {
 		return ContainerLogs{}, err
 	}
-	resourceID, err := validateContainerResourceID(options.ResourceID)
+	resourceID, err := validateContainerResourceID(options.RID)
 	if err != nil {
 		return ContainerLogs{}, err
 	}
@@ -102,7 +102,7 @@ func (s *Service) GetContainerLogs(ctx context.Context, options GetContainerLogs
 		Provenance: s.newProvenance(),
 		Object:     reference,
 		Node:       node,
-		ResourceID: resourceID,
+		RID:        resourceID,
 		Lines:      lines,
 		LineCount:  containerLogLineCount(content),
 		Content:    content,
