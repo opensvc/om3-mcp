@@ -22,7 +22,8 @@ import (
 const (
 	contractSpec   = "../../contract/om3-api.yaml"
 	contractRoutes = "../../contract/routes.txt"
-	// updateRoutes, set to 1, writes contract/routes.txt from the tests.
+	// updateRoutes, set to 1, writes contract/routes.txt and
+	// contract/cluster-status-used.txt from the tests.
 	updateRoutes = "OM3MCP_UPDATE_ROUTES"
 )
 

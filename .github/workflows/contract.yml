@@ -1,12 +1,15 @@
 name: Contract
 
 # The operations of the daemon API this MCP calls (contract/routes.txt),
-# as the API it follows describes them (contract/om3-api.yaml), checked
-# against the API of opensvc/om3: its main branch, which its next releases
-# are made of, and its latest release, which clusters run. Daily too: a
-# change of om3 that breaks the MCP is known the day it lands, before any
-# pull request here. The test job of CI checks that contract/routes.txt is
-# the operations the core calls.
+# as the API it follows describes them (contract/om3-api.yaml), and the fields
+# of the cluster status it reads (contract/cluster-status-used.txt), checked
+# against opensvc/om3: its main branch, which its next releases are made of,
+# and its latest release, which clusters run. Daily too: a change of om3 that
+# breaks the MCP is known the day it lands, before any pull request here. The
+# test job of CI checks that both files are what the core uses.
+#
+# What om3 adds breaks nothing: the news job tells it, and never fails for it,
+# and the issue job keeps one issue of it.
 on:
   pull_request:
   push:
@@ -44,6 +47,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+          # The code of om3 runs here: what it leaves is for no other job.
+          cache: false
 
       # With the token of the workflow: the anonymous limit of the GitHub API,
       # shared by the runners of an address, would fail it now and then.
@@ -85,3 +90,61 @@ jobs:
             exit 0
           fi
           exit "$status"
+
+  # Reads only: it runs the code of om3, so the right to write an issue is the
+  # one of the job below, which does not.
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      state: ${{ steps.news.outputs.state }}
+      news: ${{ steps.news.outputs.news }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          # The code of om3 runs here: what it leaves is for no other job.
+          cache: false
+
+      # In base64, an output being a line, and bounded, a variable of the
+      # environment holding 128 KiB; the issue holds less. The state tells no
+      # news from news lost on the way.
+      - name: Tell what om3 has that this MCP does not follow
+        id: news
+        run: |
+          contract/news.sh main > news.md
+          state=none
+          if [ -s news.md ]; then
+            state=some
+            echo "::warning title=News of om3::om3 has what this MCP does not follow yet; see the summary of the run"
+            cat news.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "news=$(head -c 90000 news.md | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+
+  # A failure of the news job skips it: no news is then not known.
+  issue:
+    needs: news
+    if: github.repository == 'opensvc/om3-mcp' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Keep the issue
+        env:
+          STATE: ${{ needs.news.outputs.state }}
+          NEWS: ${{ needs.news.outputs.news }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$NEWS" | base64 -d > news.md
+          contract/issue.sh "$GITHUB_REPOSITORY" "$STATE" news.md
