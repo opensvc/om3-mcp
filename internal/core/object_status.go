@@ -27,6 +27,7 @@ type ObjectStatus struct {
 	UpInstancesCount int                    `json:"up_instances_count" jsonschema:"the aggregate number of up instances reported by OpenSVC"`
 	InstanceCount    int                    `json:"instance_count" jsonschema:"the number of instances included in the object status"`
 	InstanceNodes    []string               `json:"instance_nodes" jsonschema:"the sorted node names with an object instance"`
+	UnreportedNodes  []string               `json:"unreported_nodes,omitempty" jsonschema:"the nodes of the scope whose instance the daemon answering does not know: the availability and the counts leave it out, and it may be up there. The node is down, or its data is ignored, data_ignored in get_node_status, as during an upgrade; absent when every instance is known"`
 	// Datastore, Registry and Store are what the configuration of an
 	// object holding keys says of it, from daemons of v3.0.0-rc74 on, as
 	// the node that last published the configuration read it.
@@ -181,6 +182,12 @@ func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatu
 	sort.Strings(nodes)
 	scope := append([]string{}, data.Scope...)
 	sort.Strings(scope)
+	var unreported []string
+	for _, node := range scope {
+		if _, known := data.Instances[node]; !known {
+			unreported = append(unreported, node)
+		}
+	}
 
 	result := ObjectStatus{
 		Object:           reference,
@@ -197,6 +204,7 @@ func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatu
 		UpInstancesCount: data.UpInstancesCount,
 		InstanceCount:    len(nodes),
 		InstanceNodes:    nodes,
+		UnreportedNodes:  unreported,
 		Datastore:        objectDatastore(data.Datastore),
 		Registry:         objectRegistry(data.Registry),
 		Store:            objectStore(data.Store),

@@ -273,6 +273,13 @@ Wildcard paths are intentionally unsupported.
 object. The MCP does not derive an actor classification from its presence or
 absence. Scope and instance node names are sorted.
 
+`unreported_nodes` are the nodes of the scope whose instance the daemon
+answering does not know: the node is down, or its data is ignored, as during an
+upgrade across data levels, which `data_ignored` of
+[`get_node_status`](node.md#get_node_status) tells. The availability and the
+counts leave that instance out: a failover object up there is told `down`. The
+field is absent when every instance is known.
+
 #### Objects holding keys
 
 | Field | Meaning |
