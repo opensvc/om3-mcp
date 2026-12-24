@@ -144,6 +144,8 @@ type NodeReportedStatus struct {
 	AgentVersion string `json:"agent_version" jsonschema:"the OpenSVC agent version reported by this node"`
 	APIVersion   string `json:"api_version" jsonschema:"the version of the API its daemon serves, such as 5.0.1; a plain number from daemons before v3.0.0-rc77"`
 	Compat       int    `json:"compat_version" jsonschema:"the level of the configurations its agent reads"`
+	DataCompat   int    `json:"data_compat,omitempty" jsonschema:"the level of the format of the data its daemon exchanges with the others; absent when not known, or from daemons before v3.0.0-rc79"`
+	DataIgnored  bool   `json:"data_ignored,omitempty" jsonschema:"true when the daemon answering, provenance.served_by, ignores the data of this node, of another level than its own, as during an upgrade across levels: what it gives of the node, its agent_version, its status and its instances, may be old or empty; absent otherwise"`
 	IsLeader     bool   `json:"is_leader" jsonschema:"whether the node reports itself as cluster leader"`
 	IsOverloaded bool   `json:"is_overloaded" jsonschema:"whether the node reports overload"`
 	BootedAt     string `json:"booted_at" jsonschema:"the node boot timestamp reported by OpenSVC"`
@@ -251,6 +253,7 @@ func (s *Service) ReadNodeStatus(ctx context.Context, nodeName string, instances
 	}
 
 	agent := agentOf(node.Agent, node.Status)
+	dataCompat, dataIgnored := nodeData(clusterStatus, nodeName)
 	result := NodeStatus{
 		Node:       nodeName,
 		Membership: nodeMembershipFacts(nodeName, clusterStatus.Cluster.Config.Nodes),
@@ -258,6 +261,8 @@ func (s *Service) ReadNodeStatus(ctx context.Context, nodeName string, instances
 			AgentVersion: agent.Version,
 			APIVersion:   agent.API,
 			Compat:       agent.ConfigCompat,
+			DataCompat:   dataCompat,
+			DataIgnored:  dataIgnored,
 			IsLeader:     node.Status.IsLeader,
 			IsOverloaded: node.Status.IsOverloaded,
 			BootedAt:     node.Status.BootedAt,

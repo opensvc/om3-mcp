@@ -273,6 +273,8 @@ type clusterHeartbeatLastMessage struct {
 	From        string `json:"from"`
 	PatchLength int    `json:"patch_length"`
 	Type        string `json:"type"`
+	DataCompat  int    `json:"data_compat"`
+	IsIgnored   bool   `json:"is_ignored"`
 }
 
 type clusterHeartbeatSecretVersion struct {
@@ -324,6 +326,7 @@ type clusterNodeAgent struct {
 	Version      string `json:"version"`
 	API          string `json:"api"`
 	ConfigCompat int    `json:"config_compat"`
+	DataCompat   int    `json:"data_compat"`
 }
 
 type clusterNodeStatus struct {
@@ -355,8 +358,8 @@ func (s *clusterNodeStatus) UnmarshalJSON(data []byte) error {
 }
 
 // agentOf gives what the agent of a node is, whatever the release of the
-// daemon answering: the agent of the node, else its status. Each node is
-// read on its own: a cluster being upgraded runs agents of both.
+// daemon answering, which gives every node in its own format: the agent of
+// the node, else its status.
 func agentOf(agent clusterNodeAgent, status clusterNodeStatus) clusterNodeAgent {
 	if agent.Version != "" {
 		return agent
@@ -365,7 +368,29 @@ func agentOf(agent clusterNodeAgent, status clusterNodeStatus) clusterNodeAgent 
 	if api == "" {
 		api = status.API.String()
 	}
-	return clusterNodeAgent{Version: status.Agent, API: api, ConfigCompat: status.Compat}
+	return clusterNodeAgent{Version: status.Agent, API: api, ConfigCompat: status.Compat, DataCompat: agent.DataCompat}
+}
+
+// nodeData gives the level of the data format of a node, 0 when not told, and
+// whether the daemon answering ignores its data, being of another level: what
+// it gives of the node is then what it last read of it, or nothing. The
+// messages the daemon answering receives say it, not the ones of the node.
+func nodeData(status clusterStatusResponse, name string) (compat int, ignored bool) {
+	compat = status.Cluster.Node[name].Agent.DataCompat
+	heartbeat := status.Cluster.Node[servedBy(status)].Daemon.Heartbeat
+	if heartbeat == nil {
+		return compat, false
+	}
+	for _, message := range heartbeat.LastMessages {
+		if message.From != name {
+			continue
+		}
+		if message.DataCompat != 0 {
+			compat = message.DataCompat
+		}
+		return compat, message.IsIgnored
+	}
+	return compat, false
 }
 
 // clusterResourceStatus is what get_node_status reads of the status of a

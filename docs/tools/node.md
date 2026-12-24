@@ -276,6 +276,16 @@ before it with the times and `primary` empty, as zones not served: compare
 with the `status.agent_version` of the node. No field alone says the zones
 are served: `completed_at` and `primary` both set do.
 
+`status.data_compat` is the level of the format of the data the daemon of the
+node exchanges with the others: 1 for v3.0.0-rc79 and rc80, 2 since v3.0.0,
+absent when not known. The nodes of different levels ignore the data of each
+other, as during an upgrade from a release candidate to v3.0.0 or later.
+`status.data_ignored` is then `true` for a node the daemon answering,
+`provenance.served_by`, ignores, read in the `is_ignored` of its own
+`last_messages`: what it gives of the node, its `agent_version` and its
+instances among them, is what it last read of it, or empty. The node itself
+may well run: call the tool again once every node is at the same level.
+
 The heartbeat projection is shared with `get_cluster_status`:
 
 | Collection | Limit | Ordering |
@@ -331,7 +341,8 @@ representative:
   "status": {
     "agent_version": "v3.0.0",
     "api_version": "5.0.0",
-    "compat_version": 2,
+    "compat_version": 3,
+    "data_compat": 2,
     "is_leader": true,
     "is_overloaded": false,
     "booted_at": "2026-09-18T09:00:00Z",

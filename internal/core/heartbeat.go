@@ -24,6 +24,8 @@ type HeartbeatLastMessage struct {
 	From        string `json:"from" jsonschema:"the node name carried by the heartbeat message"`
 	PatchLength int    `json:"patch_length" jsonschema:"the patch queue length reported by OpenSVC"`
 	Type        string `json:"type" jsonschema:"the exact heartbeat message type reported by OpenSVC"`
+	DataCompat  int    `json:"data_compat,omitempty" jsonschema:"the level of the data format the node says in its messages; absent when not known, or from daemons before v3.0.0-rc79"`
+	IsIgnored   bool   `json:"is_ignored,omitempty" jsonschema:"true when the node receiving the messages ignores their data, of another level than its own; absent otherwise"`
 }
 
 type HeartbeatMessageList struct {
@@ -113,7 +115,7 @@ func heartbeatMessage(value clusterHeartbeatLastMessage) HeartbeatLastMessage {
 	// The fields are copied, not converted, so that the raw daemon shape and
 	// the tool result stay independent types.
 	//lint:ignore S1016 a conversion would tie the result to the daemon shape
-	return HeartbeatLastMessage{From: value.From, PatchLength: value.PatchLength, Type: value.Type}
+	return HeartbeatLastMessage{From: value.From, PatchLength: value.PatchLength, Type: value.Type, DataCompat: value.DataCompat, IsIgnored: value.IsIgnored}
 }
 
 func heartbeatStreamFacts(stream clusterHeartbeatStream) HeartbeatStream {

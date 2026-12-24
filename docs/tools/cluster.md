@@ -212,6 +212,9 @@ Each record has explicit `configured` and `reported` booleans. When
 Reported node fields include:
 
 - agent, API and compatibility versions, leader and overload flags;
+- `data_compat` and `data_ignored`, `true` for a node whose data the daemon
+  answering ignores, being of another level, as during an upgrade: its facts
+  may be old or empty, see [`get_node_status`](node.md#get_node_status);
 - boot, freeze, leave, and rejoin timestamps;
 - the generation vector, sorted by node and limited to 200;
 - arbitrator name, URL without its user information, exact status, and
