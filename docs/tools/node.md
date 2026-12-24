@@ -1284,12 +1284,19 @@ requires the global `root` grant for this endpoint.
 The ids are sent in lower case, as the daemon logs them.
 
 The MCP requests one extra entry to detect omission of older entries. It
+| `since`, `until` | No | — | Negative duration, as `-90m`, or RFC 3339 time | Window read |
 consumes the SSE stream to EOF, retains at most `lines` entries in chronological
 order, and returns ordinary JSON. `follow` is always `false`.
 
+`since` and `until` bound the read in time, the `lines` being then the last
+ones of the window: move `until` back to read further. A duration is judged on
+the clock of the node. A daemon of before v3.0.0-rc77 ignores both and answers
+its last lines: an entry more than a minute out of the window fails the read,
+the error saying so, rather than being taken for one of the window.
+
 The output contains `provenance`, `node`, the effective `lines`, `count`,
-`entries`, `truncated`, and `ids` (the id filters applied); `component`
-appears when requested. Each entry contains `timestamp`, `message`,
+`entries`, `truncated`, and `ids` (the id filters applied); `component`,
+`since` and `until` appear when requested. Each entry contains `timestamp`, `message`,
 `message_truncated`, and optional `level`, `priority`, `component`,
 `systemd_unit`, `object_path`, `resource_id`, `session_id`, `exec_id`,
 `event_id`, `request_id`, and `orchestration_id`. `session_id` is read from

@@ -473,6 +473,7 @@ Example input:
 ```json
 {
   "path": "prod/svc/redis",
+| `since`, `until` | No | — | Negative duration, or RFC 3339 time | Window read, as [`get_node_logs`](node.md#get_node_logs) takes it |
   "node": "node-a",
   "lines": 3
 }

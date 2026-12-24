@@ -47,6 +47,8 @@ type GetNodeLogsInput struct {
 	ExecID          string `json:"exec_id,omitempty" jsonschema:"optional canonical UUID of a daemon execution, as listed by list_daemon_executions; keeps the entries logged under it"`
 	SessionID       string `json:"session_id,omitempty" jsonschema:"optional canonical UUID of a session; keeps the entries logged under it on this node"`
 	OrchestrationID string `json:"orchestration_id,omitempty" jsonschema:"optional canonical UUID of an orchestration; keeps the entries logged under it on this node"`
+	Since           string `json:"since,omitempty" jsonschema:"optional start of the window to read: a negative duration before now, as -90m or -24h, or a RFC 3339 time; lines are then the last ones of the window. Refused by a node before v3.0.0-rc77 answering out of it"`
+	Until           string `json:"until,omitempty" jsonschema:"optional end of the window to read, as since"`
 }
 
 type GetNodeLogsOutput = core.NodeLogList
@@ -256,13 +258,14 @@ func RegisterNodeTools(registrar *Registrar, service *core.Service) error {
 			Name:  "get_node_logs",
 			Title: "Get node logs",
 			Description: "Read bounded recent OpenSVC om journal entries on one exact node, optionally filtering by OpenSVC component and by the daemon execution, session or orchestration id the entries were logged under. " +
-				"Use exec_id with the node of an execution from list_daemon_executions to read why it failed; a session or an orchestration may span several nodes, each read separately. Includes the systemd unit when journald provides it. This finite read does not follow the stream, does not return systemd manager messages or workload stdout, and requires root access to the daemon endpoint.",
+				"Use exec_id with the node of an execution from list_daemon_executions to read why it failed; a session or an orchestration may span several nodes, each read separately. since and until read a window of time, as around a failure older than the last lines. Includes the systemd unit when journald provides it. This finite read does not follow the stream, does not return systemd manager messages or workload stdout, and requires root access to the daemon endpoint.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetNodeLogsInput) (*mcp.CallToolResult, GetNodeLogsOutput, error) {
 			logs, err := service.GetNodeLogs(ctx, core.GetNodeLogsOptions{
 				Node: input.Node, Lines: input.Lines, Component: input.Component,
 				ExecID: input.ExecID, SessionID: input.SessionID, OrchestrationID: input.OrchestrationID,
+				LogWindow: core.LogWindow{Since: input.Since, Until: input.Until},
 			})
 			if err != nil {
 				return nil, GetNodeLogsOutput{}, err

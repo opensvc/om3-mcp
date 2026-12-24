@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -22,16 +23,18 @@ type GetInstanceLogsOptions struct {
 	Path  string
 	Node  string
 	Lines int
+	LogWindow
 }
 
 type InstanceLogList struct {
 	Provenance Provenance             `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
 	Object     ClusterObjectReference `json:"object" jsonschema:"the canonical OpenSVC object reference"`
 	Node       string                 `json:"node" jsonschema:"the exact node hosting the queried object instance"`
-	Lines      int                    `json:"lines" jsonschema:"the requested maximum number of recent log entries"`
-	Count      int                    `json:"count" jsonschema:"the number of bounded log entries returned"`
-	Entries    []InstanceLogEntry     `json:"entries" jsonschema:"the recent OpenSVC instance log entries in chronological order"`
-	Truncated  bool                   `json:"truncated" jsonschema:"whether older entries or message content were omitted by response bounds"`
+	LogWindow
+	Lines     int                `json:"lines" jsonschema:"the requested maximum number of recent log entries"`
+	Count     int                `json:"count" jsonschema:"the number of bounded log entries returned"`
+	Entries   []InstanceLogEntry `json:"entries" jsonschema:"the recent OpenSVC instance log entries in chronological order"`
+	Truncated bool               `json:"truncated" jsonschema:"whether older entries or message content were omitted by response bounds"`
 }
 
 type InstanceLogEntry struct {
@@ -116,6 +119,10 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 		"follow": {"false"},
 		"lines":  {fmt.Sprintf("%d", lines+1)},
 	}
+	window, err := options.LogWindow.query(query, time.Now())
+	if err != nil {
+		return InstanceLogList{}, err
+	}
 	entries := make([]InstanceLogEntry, 0, lines+1)
 	err = getter.GetSSE(ctx, endpoint, query, func(event string, _ string, data []byte) error {
 		if event != "" && event != "log" {
@@ -123,6 +130,9 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 		}
 		entry, err := parseInstanceLogEntry(data, reference.Path, node)
 		if err != nil {
+			return err
+		}
+		if err := window.check(node, entry.Timestamp); err != nil {
 			return err
 		}
 		entries = append(entries, entry)
@@ -146,7 +156,7 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 	}
 	return InstanceLogList{
 		Provenance: s.newProvenance(),
-		Object:     reference, Node: node, Lines: lines, Count: len(entries),
+		Object:     reference, Node: node, LogWindow: options.LogWindow, Lines: lines, Count: len(entries),
 		Entries: entries, Truncated: truncated,
 	}, nil
 }
