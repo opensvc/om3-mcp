@@ -142,8 +142,8 @@ type NodeNameList struct {
 
 type NodeReportedStatus struct {
 	AgentVersion string `json:"agent_version" jsonschema:"the OpenSVC agent version reported by this node"`
-	APIVersion   int    `json:"api_version" jsonschema:"the node daemon API compatibility version"`
-	Compat       int    `json:"compat_version" jsonschema:"the node daemon compatibility version"`
+	APIVersion   string `json:"api_version" jsonschema:"the version of the API its daemon serves, such as 5.0.1; a plain number from daemons before v3.0.0-rc77"`
+	Compat       int    `json:"compat_version" jsonschema:"the level of the configurations its agent reads"`
 	IsLeader     bool   `json:"is_leader" jsonschema:"whether the node reports itself as cluster leader"`
 	IsOverloaded bool   `json:"is_overloaded" jsonschema:"whether the node reports overload"`
 	BootedAt     string `json:"booted_at" jsonschema:"the node boot timestamp reported by OpenSVC"`
@@ -248,13 +248,14 @@ func (s *Service) ReadNodeStatus(ctx context.Context, nodeName string, instances
 		return NodeStatus{}, fmt.Errorf("node %q is not present in the cluster status: get_cluster_status lists the nodes of the cluster", nodeName)
 	}
 
+	agent := agentOf(node.Agent, node.Status)
 	result := NodeStatus{
 		Node:       nodeName,
 		Membership: nodeMembershipFacts(nodeName, clusterStatus.Cluster.Config.Nodes),
 		Status: NodeReportedStatus{
-			AgentVersion: node.Status.Agent,
-			APIVersion:   node.Status.API,
-			Compat:       node.Status.Compat,
+			AgentVersion: agent.Version,
+			APIVersion:   agent.API,
+			Compat:       agent.ConfigCompat,
 			IsLeader:     node.Status.IsLeader,
 			IsOverloaded: node.Status.IsOverloaded,
 			BootedAt:     node.Status.BootedAt,

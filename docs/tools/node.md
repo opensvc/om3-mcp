@@ -330,8 +330,8 @@ representative:
   },
   "status": {
     "agent_version": "v3.0.0",
-    "api_version": 0,
-    "compat_version": 0,
+    "api_version": "5.0.0",
+    "compat_version": 2,
     "is_leader": true,
     "is_overloaded": false,
     "booted_at": "2026-09-18T09:00:00Z",

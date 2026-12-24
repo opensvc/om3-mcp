@@ -76,8 +76,8 @@ type ClusterStatusNode struct {
 
 type ClusterStatusNodeReported struct {
 	AgentVersion string                      `json:"agent_version" jsonschema:"the OpenSVC agent version reported by this node"`
-	APIVersion   int                         `json:"api_version" jsonschema:"the daemon API compatibility version reported by this node"`
-	Compat       int                         `json:"compat_version" jsonschema:"the daemon compatibility version reported by this node"`
+	APIVersion   string                      `json:"api_version" jsonschema:"the version of the API its daemon serves, such as 5.0.1; a plain number from daemons before v3.0.0-rc77"`
+	Compat       int                         `json:"compat_version" jsonschema:"the level of the configurations its agent reads"`
 	IsLeader     bool                        `json:"is_leader" jsonschema:"whether this node reports itself as cluster leader"`
 	IsOverloaded bool                        `json:"is_overloaded" jsonschema:"the overload flag reported by OpenSVC without MCP interpretation"`
 	BootedAt     string                      `json:"booted_at" jsonschema:"the node boot timestamp reported by OpenSVC"`
@@ -270,7 +270,7 @@ func clusterStatusNodes(status clusterStatusResponse, cursor string, limit int) 
 		node, reported := status.Cluster.Node[name]
 		item := ClusterStatusNode{Name: name, Configured: configured[name], Reported: reported}
 		if reported {
-			item.Status = clusterStatusNodeReported(node.Status.Agent, node.Status.API, node.Status.Compat, node.Status.IsLeader, node.Status.IsOverloaded, node.Status.BootedAt, node.Status.FrozenAt, node.Status.LeftAt, node.Status.RejoinedAt, node.Status.Generation, node.Status.Arbitrators)
+			item.Status = clusterStatusNodeReported(agentOf(node.Agent, node.Status), node.Status.IsLeader, node.Status.IsOverloaded, node.Status.BootedAt, node.Status.FrozenAt, node.Status.LeftAt, node.Status.RejoinedAt, node.Status.Generation, node.Status.Arbitrators)
 			item.Status.FrozenScope = node.Status.FrozenScope
 			item.Monitor = &ClusterStatusNodeMonitor{
 				State: node.Monitor.State, StateUpdatedAt: node.Monitor.StateUpdatedAt,
@@ -298,9 +298,9 @@ func clusterStatusNodes(status clusterStatusResponse, cursor string, limit int) 
 	return page
 }
 
-func clusterStatusNodeReported(agent string, api int, compat int, leader bool, overloaded bool, bootedAt string, frozenAt string, leftAt string, rejoinedAt string, generations map[string]uint64, arbitrators map[string]clusterNodeArbitrator) *ClusterStatusNodeReported {
+func clusterStatusNodeReported(agent clusterNodeAgent, leader bool, overloaded bool, bootedAt string, frozenAt string, leftAt string, rejoinedAt string, generations map[string]uint64, arbitrators map[string]clusterNodeArbitrator) *ClusterStatusNodeReported {
 	return &ClusterStatusNodeReported{
-		AgentVersion: agent, APIVersion: api, Compat: compat, IsLeader: leader, IsOverloaded: overloaded,
+		AgentVersion: agent.Version, APIVersion: agent.API, Compat: agent.ConfigCompat, IsLeader: leader, IsOverloaded: overloaded,
 		BootedAt: bootedAt, FrozenAt: frozenAt, LeftAt: leftAt, RejoinedAt: rejoinedAt,
 		Generations: clusterStatusGenerations(generations), Arbitrators: clusterStatusArbitrators(arbitrators),
 	}
