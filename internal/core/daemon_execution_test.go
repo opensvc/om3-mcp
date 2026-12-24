@@ -114,7 +114,7 @@ func TestListDaemonExecutionsForwardsValidatedNativeFilters(t *testing.T) {
 		SessionID:       " 10000000-0000-0000-0000-000000000001 ",
 		OrchestrationID: "30000000-0000-0000-0000-000000000003",
 		ExecID:          "20000000-0000-0000-0000-000000000003",
-		ObjectPath:      " prod/svc/app ",
+		Path:            " prod/svc/app ",
 		RID:             " app#main ",
 	})
 	if err != nil {
@@ -164,7 +164,7 @@ func TestListDaemonExecutionsRejectsInvalidInputsBeforeCallingDaemon(t *testing.
 		"node selector":   {Node: "node*"},
 		"too many states": {Node: "node-a", States: tooManyStates},
 		"invalid UUID":    {Node: "node-a", ExecID: "not-a-uuid"},
-		"object selector": {Node: "node-a", ObjectPath: "prod/svc/*"},
+		"object selector": {Node: "node-a", Path: "prod/svc/*"},
 		"invalid limit":   {Node: "node-a", Limit: maxDaemonExecutionLimit + 1},
 		"invalid cursor":  {Node: "node-a", Cursor: base64.RawURLEncoding.EncodeToString([]byte("not-a-uuid"))},
 	}

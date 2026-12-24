@@ -39,10 +39,10 @@ type ListClusterIPResourcesInput struct {
 type ListClusterIPResourcesOutput = core.ClusterIPResourceList
 
 type GetContainerLogsInput struct {
-	Path       string `json:"path" jsonschema:"the exact canonical OpenSVC object path returned by list_cluster_objects"`
-	Node       string `json:"node" jsonschema:"the exact node hosting the container resource"`
-	ResourceID string `json:"resource_id" jsonschema:"the exact OpenSVC container resource id returned by list_object_resources; example: container#redis"`
-	Lines      int    `json:"lines,omitempty" jsonschema:"optional maximum recent container log records requested from OpenSVC between 1 and 200; defaults to 50"`
+	Path  string `json:"path" jsonschema:"the exact canonical OpenSVC object path returned by list_cluster_objects"`
+	Node  string `json:"node" jsonschema:"the exact node hosting the container resource"`
+	RID   string `json:"rid" jsonschema:"the exact OpenSVC container resource id returned by list_object_resources; example: container#redis"`
+	Lines int    `json:"lines,omitempty" jsonschema:"optional maximum recent container log records requested from OpenSVC between 1 and 200; defaults to 50"`
 }
 
 type GetContainerLogsOutput = core.ContainerLogs
@@ -104,10 +104,10 @@ func RegisterResourceTools(registrar *Registrar, service *core.Service) error {
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetContainerLogsInput) (*mcp.CallToolResult, GetContainerLogsOutput, error) {
 			logs, err := service.GetContainerLogs(ctx, core.GetContainerLogsOptions{
-				Path:       input.Path,
-				Node:       input.Node,
-				ResourceID: input.ResourceID,
-				Lines:      input.Lines,
+				Path:  input.Path,
+				Node:  input.Node,
+				RID:   input.RID,
+				Lines: input.Lines,
 			})
 			if err != nil {
 				return nil, GetContainerLogsOutput{}, err

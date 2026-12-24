@@ -43,7 +43,7 @@ type InstanceLogEntry struct {
 	Message          string `json:"message" jsonschema:"the bounded OpenSVC log message without raw journald metadata"`
 	MessageTruncated bool   `json:"message_truncated" jsonschema:"whether this log message was shortened by MCP output bounds, or left out by the journal, being of more than 4096 bytes"`
 	Component        string `json:"component,omitempty" jsonschema:"the OpenSVC package or component that emitted the log entry"`
-	ResourceID       string `json:"resource_id,omitempty" jsonschema:"the related OpenSVC resource id when present"`
+	ResourceID       string `json:"rid,omitempty" jsonschema:"the related OpenSVC resource id when present"`
 	SessionID        string `json:"session_id,omitempty" jsonschema:"the related OpenSVC session id when present"`
 	ExecID           string `json:"exec_id,omitempty" jsonschema:"the related OpenSVC daemon execution id when present"`
 	EventID          string `json:"event_id,omitempty" jsonschema:"the related OpenSVC event id when present"`

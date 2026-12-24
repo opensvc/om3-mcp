@@ -14,7 +14,7 @@ type ListDaemonExecutionsInput struct {
 	SessionID       string   `json:"session_id,omitempty" jsonschema:"optional exact canonical UUID shared by related executions"`
 	OrchestrationID string   `json:"orchestration_id,omitempty" jsonschema:"optional exact canonical orchestration UUID"`
 	ExecID          string   `json:"exec_id,omitempty" jsonschema:"optional exact canonical execution UUID"`
-	ObjectPath      string   `json:"object_path,omitempty" jsonschema:"optional exact canonical OpenSVC object path; no wildcard or selector"`
+	Path            string   `json:"path,omitempty" jsonschema:"optional exact canonical OpenSVC object path; no wildcard or selector"`
 	RID             string   `json:"rid,omitempty" jsonschema:"optional OpenSVC resource selector passed to the daemon"`
 	Limit           int      `json:"limit,omitempty" jsonschema:"optional page size between 1 and 100; defaults to 50"`
 	Cursor          string   `json:"cursor,omitempty" jsonschema:"optional opaque next_cursor returned by a previous call with the same filters"`
@@ -23,11 +23,11 @@ type ListDaemonExecutionsInput struct {
 type ListDaemonExecutionsOutput = core.DaemonExecutionList
 
 type ListDaemonOrchestrationsInput struct {
-	Node       string   `json:"node" jsonschema:"required exact OpenSVC node name; no wildcard, selector or underscore alias"`
-	States     []string `json:"states,omitempty" jsonschema:"optional exact orchestration states; at most 16 values; unknown states are accepted"`
-	ObjectPath string   `json:"object_path,omitempty" jsonschema:"optional exact canonical OpenSVC object path; the daemon calls this filter selector but matches one exact path"`
-	Limit      int      `json:"limit,omitempty" jsonschema:"optional page size between 1 and 100; defaults to 50"`
-	Cursor     string   `json:"cursor,omitempty" jsonschema:"optional opaque next_cursor returned by a previous call with the same filters"`
+	Node   string   `json:"node" jsonschema:"required exact OpenSVC node name; no wildcard, selector or underscore alias"`
+	States []string `json:"states,omitempty" jsonschema:"optional exact orchestration states; at most 16 values; unknown states are accepted"`
+	Path   string   `json:"path,omitempty" jsonschema:"optional exact canonical OpenSVC object path; the daemon calls this filter selector but matches one exact path"`
+	Limit  int      `json:"limit,omitempty" jsonschema:"optional page size between 1 and 100; defaults to 50"`
+	Cursor string   `json:"cursor,omitempty" jsonschema:"optional opaque next_cursor returned by a previous call with the same filters"`
 }
 
 type ListDNSRecordsInput struct {
@@ -63,7 +63,7 @@ func RegisterDaemonTools(registrar *Registrar, service *core.Service) error {
 				SessionID:       input.SessionID,
 				OrchestrationID: input.OrchestrationID,
 				ExecID:          input.ExecID,
-				ObjectPath:      input.ObjectPath,
+				Path:            input.Path,
 				RID:             input.RID,
 				Limit:           input.Limit,
 				Cursor:          input.Cursor,
@@ -89,11 +89,11 @@ func RegisterDaemonTools(registrar *Registrar, service *core.Service) error {
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ListDaemonOrchestrationsInput) (*mcp.CallToolResult, ListDaemonOrchestrationsOutput, error) {
 			orchestrations, err := service.ListDaemonOrchestrations(ctx, core.ListDaemonOrchestrationsOptions{
-				Node:       input.Node,
-				States:     input.States,
-				ObjectPath: input.ObjectPath,
-				Limit:      input.Limit,
-				Cursor:     input.Cursor,
+				Node:   input.Node,
+				States: input.States,
+				Path:   input.Path,
+				Limit:  input.Limit,
+				Cursor: input.Cursor,
 			})
 			if err != nil {
 				return nil, ListDaemonOrchestrationsOutput{}, err

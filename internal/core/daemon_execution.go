@@ -37,7 +37,7 @@ type ListDaemonExecutionsOptions struct {
 	SessionID       string
 	OrchestrationID string
 	ExecID          string
-	ObjectPath      string
+	Path            string
 	RID             string
 	Limit           int
 	Cursor          string
@@ -199,12 +199,12 @@ func validateDaemonExecutionOptions(options ListDaemonExecutionsOptions) (string
 	if validated.ExecID, err = validateDaemonExecutionUUID(options.ExecID, "execution id"); err != nil {
 		return "", nil, "", 0, err
 	}
-	validated.ObjectPath = strings.TrimSpace(options.ObjectPath)
-	if validated.ObjectPath != "" {
-		if strings.ContainsAny(validated.ObjectPath, "*?[]") {
+	validated.Path = strings.TrimSpace(options.Path)
+	if validated.Path != "" {
+		if strings.ContainsAny(validated.Path, "*?[]") {
 			return "", nil, "", 0, fmt.Errorf("daemon execution object path must identify one exact object without selector characters")
 		}
-		if _, err := validateExactObjectPath(validated.ObjectPath); err != nil {
+		if _, err := validateExactObjectPath(validated.Path); err != nil {
 			return "", nil, "", 0, fmt.Errorf("daemon execution object path: %w", err)
 		}
 	}
@@ -242,8 +242,8 @@ func validateDaemonExecutionOptions(options ListDaemonExecutionsOptions) (string
 	if validated.ExecID != "" {
 		query.Set("exec_id", validated.ExecID)
 	}
-	if validated.ObjectPath != "" {
-		query.Set("selector", validated.ObjectPath)
+	if validated.Path != "" {
+		query.Set("selector", validated.Path)
 	}
 	if validated.RID != "" {
 		query.Set("rid", validated.RID)

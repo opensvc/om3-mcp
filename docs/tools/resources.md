@@ -62,7 +62,7 @@ line count and do not copy results into unrelated contexts.
 |---|---:|---:|---:|---|
 | `path` | Yes | — | Exact object path | Canonical OpenSVC object path |
 | `node` | Yes | — | 255 characters | Exact node hosting the container |
-| `resource_id` | Yes | — | Exact `container#…`, 255 characters | Container RID returned by `list_object_resources` |
+| `rid` | Yes | — | Exact `container#…`, 255 characters | Container RID returned by `list_object_resources` |
 | `lines` | No | 50 | 1..200 | Maximum recent records requested from the runtime |
 
 Selectors such as `container#*` are rejected. `lines=0` is the omitted Go zero
@@ -75,7 +75,7 @@ Example input:
 {
   "path": "prod/svc/redis",
   "node": "node-a",
-  "resource_id": "container#redis",
+  "rid": "container#redis",
   "lines": 10
 }
 ```
@@ -95,7 +95,7 @@ Example input:
     "name": "redis"
   },
   "node": "node-a",
-  "resource_id": "container#redis",
+  "rid": "container#redis",
   "lines": 10,
   "line_count": 3,
   "content": "1:M * Running mode=standalone, port=6379.\n1:M * Server initialized\n1:M * Ready to accept connections tcp",
@@ -109,7 +109,7 @@ Example input:
 |---|---|
 | `object` | Canonical object reference |
 | `node` | Exact queried node |
-| `resource_id` | Exact queried container RID |
+| `rid` | Exact queried container RID |
 | `lines` | Effective maximum requested from OpenSVC |
 | `line_count` | Normalized text lines present in `content` |
 | `content` | Combined recent container stdout and stderr text |

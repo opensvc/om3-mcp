@@ -28,11 +28,11 @@ const (
 var daemonOrchestrationUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type ListDaemonOrchestrationsOptions struct {
-	Node       string
-	States     []string
-	ObjectPath string
-	Limit      int
-	Cursor     string
+	Node   string
+	States []string
+	Path   string
+	Limit  int
+	Cursor string
 }
 
 type DaemonOrchestrationList struct {
@@ -161,7 +161,7 @@ func validateDaemonOrchestrationOptions(options ListDaemonOrchestrationsOptions)
 	if err != nil {
 		return "", nil, "", 0, err
 	}
-	objectPath := strings.TrimSpace(options.ObjectPath)
+	objectPath := strings.TrimSpace(options.Path)
 	if objectPath != "" {
 		if strings.ContainsAny(objectPath, "*?[]") {
 			return "", nil, "", 0, fmt.Errorf("daemon orchestration object path must identify one exact object without selector characters")
