@@ -10,25 +10,44 @@ import (
 // The command lines are quoted as om3 v3.0.3 quotes them.
 func TestMaskEnvValues(t *testing.T) {
 	for in, want := range map[string]string{
-		`-> exec /usr/bin/om a run --env T=clear --rid task#1`:   `-> exec /usr/bin/om a run --env T=xxx --rid task#1`,
-		`om run --env 'T=two words' --rid task#1`:                `om run --env T=xxx --rid task#1`,
-		`om run --env 'T=it'\''s a "q"' --rid task#1`:            `om run --env T=xxx --rid task#1`,
-		`om run --env T=a\$b\;c --rid task#1`:                    `om run --env T=xxx --rid task#1`,
-		`om run --env T=\' --rid task#1`:                         `om run --env T=xxx --rid task#1`,
-		`om run --env A=1 --env B=2`:                             `om run --env A=xxx --env B=xxx`,
-		`om run --env=A=1 --env "B=2 3"`:                         `om run --env=A=xxx --env B=xxx`,
-		`om run --env T= --rid task#1`:                           `om run --env T=xxx --rid task#1`,
-		`om run --env T=a=b`:                                     `om run --env T=xxx`,
-		"om run --env 'T=two\nlines' --rid task#1":               `om run --env T=xxx --rid task#1`,
-		`om run --env 'T=cut in the mid`:                         `om run --env T=xxx`,
-		`om run --env T=cut\`:                                    `om run --env T=xxx`,
-		`om run --env T=xxx`:                                     `om run --env T=xxx`,
-		`unknown flag: --env`:                                    `unknown flag: --env`,
+		`-> exec /usr/bin/om a run --env T=clear --rid task#1`: `-> exec /usr/bin/om a run --env T=xxx --rid task#1`,
+		`om run --env 'T=two words' --rid task#1`:              `om run --env T=xxx --rid task#1`,
+		`om run --env 'T=it'\''s a "q"' --rid task#1`:          `om run --env T=xxx --rid task#1`,
+		`om run --env T=a\$b\;c --rid task#1`:                  `om run --env T=xxx --rid task#1`,
+		`om run --env T=\' --rid task#1`:                       `om run --env T=xxx --rid task#1`,
+		`om run --env A=1 --env B=2`:                           `om run --env A=xxx --env B=xxx`,
+		`om run --env=A=1 --env "B=2 3"`:                       `om run --env=A=xxx --env B=xxx`,
+		`om run --env T= --rid task#1`:                         `om run --env T=xxx --rid task#1`,
+		`om run --env T=a=b`:                                   `om run --env T=xxx`,
+		"om run --env 'T=two\nlines' --rid task#1":             `om run --env T=xxx --rid task#1`,
+		`om run --env 'T=cut in the mid`:                       `om run --env T=xxx`,
+		`om run --env T=cut\`:                                  `om run --env T=xxx`,
+		`om run --env T=xxx`:                                   `om run --env T=xxx`,
+		"om run --env T=a\fb\rc --rid task#1":                  `om run --env T=xxx --rid task#1`,
+		// The command line of a container engine, joined with no quoting.
+		`/usr/bin/docker container run --name c -e A=clear -e B=two  clear words -e C= --label x=y -e D=conf image cmd -e E=1`: `/usr/bin/docker container run --name c -e A=xxx -e B=xxx -e C=xxx --label x=y -e D=conf image cmd -e E=1`,
+		`/usr/bin/podman container run -e T=it's "clear`:                                                                       `/usr/bin/podman container run -e T=xxx`,
+		`grep -e A=b file`:    `grep -e A=b file`,
+		`unknown flag: --env`: `unknown flag: --env`,
 		`pass --env to set a variable, or --envfile A=b instead`: `pass --env to set a variable, or --envfile A=b instead`,
 	} {
 		if got := maskEnvValues(in); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
 		}
+	}
+}
+
+// The journal of a run is read with the variables it was given, masked
+// whatever their values hold.
+func TestTheLogOfARunMasksTheVariablesGiven(t *testing.T) {
+	env := []string{"TOKEN=a -b c", "MY_TOKEN=a -b cd", "EMPTY=", "ONE=1"}
+	line := "/usr/bin/docker container run -e TOKEN=a -b c -e MY_TOKEN=a -b cd -e EMPTY= -e ONE=1 --label x=1"
+	entry, err := parseNodeLogEntry([]byte(`{"MESSAGE":"`+line+`"}`), "node-a", "", NodeLogIDs{}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "/usr/bin/docker container run -e TOKEN=xxx -e MY_TOKEN=xxx -e EMPTY=xxx -e ONE=xxx --label x=1"; entry.Message != want {
+		t.Errorf("got %q", entry.Message)
 	}
 }
 

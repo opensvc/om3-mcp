@@ -200,10 +200,17 @@ of tasks alone needs no start. `run_task` forks `om <path> instance run --rid
   change what the command runs rather than what it does. The daemon
   logs the command line of the run, and keeps it in its executions, with the
   values in clear, an om3 defect: under the exec id since v3.0.1, under the
-  session id alone before. The MCP masks them, `--env KEY=xxx`, in what
-  `log_tail`, `get_node_logs`, `get_instance_logs` and
-  `list_daemon_executions` return, whatever the daemon. They stay in clear in
-  the journal of the node, and in the output of a command that writes them.
+  session id alone before. The run of a container task logs them too, in the
+  `-e` flags of the command line of the engine. The MCP masks them,
+  `--env KEY=xxx` and `-e KEY=xxx`, in what `log_tail`, `get_node_logs`,
+  `get_instance_logs` and `list_daemon_executions` return, whatever the
+  daemon, and leaves the query out of the URL an error names. This masks
+  every flag of these forms, the variables of the configuration of a
+  container among them. The line of the engine is not quoted: in a value
+  holding a space then a dash, what follows the space is masked in
+  `log_tail`, where the MCP knows the values it gave, not in the other tools.
+  The values stay in clear in the journal of the node, and in the output of a
+  command that writes them: `env` is no place for a secret.
 - The task decides whether it runs: `run_requires`, `max_parallel` ("task is
   already running n times") and `snooze` refuse a run inside the execution,
   which fails; the reason is in `log_tail`. The MCP does not guard them.

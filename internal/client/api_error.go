@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -73,7 +74,13 @@ func newAPIError(method string, path string, response *http.Response) *APIError 
 	return apiError
 }
 
+// urlQuery is a URL and its query. A daemon relaying a request to a node it
+// does not reach gives, in its problem, the error of net/http, which names the
+// whole URL: its query holds values the caller gave, as in requestError.
+var urlQuery = regexp.MustCompile(`(https?://[^\s"?]*)\?[^\s"]*`)
+
 func normalizeProblemText(value string, maxRunes int) string {
+	value = urlQuery.ReplaceAllString(value, "$1")
 	value = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.In(r, unicode.Cf) {
 			return ' '

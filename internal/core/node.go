@@ -181,6 +181,8 @@ type GetNodeLogsOptions struct {
 	ExecID          string
 	SessionID       string
 	OrchestrationID string
+	// env are the variables given to the run whose journal is read, masked.
+	env []string
 }
 
 type NodeLogList struct {
@@ -616,7 +618,7 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		if event != "" && event != "log" {
 			return fmt.Errorf("unexpected node log SSE event %q", event)
 		}
-		entry, err := parseNodeLogEntry(data, node, component, ids)
+		entry, err := parseNodeLogEntry(data, node, component, ids, options.env)
 		if err != nil {
 			return err
 		}
@@ -697,7 +699,7 @@ func validateNodeLogIDs(options GetNodeLogsOptions) (NodeLogIDs, error) {
 	return ids, nil
 }
 
-func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent string, expectedIDs NodeLogIDs) (NodeLogEntry, error) {
+func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent string, expectedIDs NodeLogIDs, env []string) (NodeLogEntry, error) {
 	var envelope daemonNodeLogEnvelope
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return NodeLogEntry{}, fmt.Errorf("decode node log envelope: %w", err)
@@ -721,7 +723,7 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 			return NodeLogEntry{}, fmt.Errorf("node log returned unexpected %s id %q", name, boundInstanceLogField(ids[1]))
 		}
 	}
-	message := normalizeInstanceLogText(maskEnvValues(payload.Message))
+	message := normalizeInstanceLogText(maskEnvValues(maskGivenEnv(payload.Message, env)))
 	if message == "" {
 		return NodeLogEntry{}, fmt.Errorf("node log entry has no message")
 	}

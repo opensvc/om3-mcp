@@ -172,7 +172,7 @@ func (s *Service) RunInstanceAction(ctx context.Context, path string, node strin
 		ExecID:    strings.ToLower(accepted.ExecID),
 		Instance:  instance,
 	}
-	outcome, err := s.waitExecution(ctx, node, result.ExecID, wait)
+	outcome, err := s.waitExecution(ctx, node, result.ExecID, options.Env, wait)
 	if err != nil {
 		return InstanceActionResult{}, err
 	}

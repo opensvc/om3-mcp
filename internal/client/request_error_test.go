@@ -31,3 +31,21 @@ func TestRequestErrorLeavesTheQueryOut(t *testing.T) {
 		t.Errorf("error %q", err)
 	}
 }
+
+// A daemon not reaching the node it relays a request to names, in its
+// problem, the whole URL of the request.
+func TestAPIErrorLeavesTheQueryOfAURLOut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"title":"Request peer","detail":"node-b: Post \"https://node-b:1215/api/run?env=TOKEN%3Dclearvalue&rid=task%231\": connection refused"}`))
+	}))
+	defer server.Close()
+	c, err := New(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.PostJSON(context.Background(), "/api/run", nil, nil, nil)
+	if err == nil || !strings.HasSuffix(err.Error(), `node-b: Post "https://node-b:1215/api/run": connection refused`) {
+		t.Errorf("error %v", err)
+	}
+}

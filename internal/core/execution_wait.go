@@ -39,8 +39,9 @@ type ExecutionLogLine struct {
 
 // waitExecution reads the execution until it ends or the wait expires. A
 // read refused, such as for a caller without root access, ends the wait with
-// the reason: the action runs all the same.
-func (s *Service) waitExecution(ctx context.Context, node string, execID string, wait time.Duration) (ExecutionOutcome, error) {
+// the reason: the action runs all the same. env are the variables the action
+// was given, masked in the journal.
+func (s *Service) waitExecution(ctx context.Context, node string, execID string, env []string, wait time.Duration) (ExecutionOutcome, error) {
 	var outcome ExecutionOutcome
 	endpoint := fmt.Sprintf("/api/node/name/%s/daemon/exec/id/%s", node, execID)
 	waitCtx, cancel := context.WithTimeout(ctx, wait)
@@ -80,7 +81,7 @@ func (s *Service) waitExecution(ctx context.Context, node string, execID string,
 			outcome.ExitCode = execution.ExitCode
 			outcome.Error = execution.Error
 			if outcome.ExitCode == nil || *outcome.ExitCode != 0 {
-				s.readExecutionLog(ctx, node, execID, &outcome)
+				s.readExecutionLog(ctx, node, execID, env, &outcome)
 			}
 			return outcome, nil
 		}
@@ -89,8 +90,8 @@ func (s *Service) waitExecution(ctx context.Context, node string, execID string,
 
 // readExecutionLog gives a failed execution the end of its journal, read
 // once, where the cause of the failure is.
-func (s *Service) readExecutionLog(ctx context.Context, node string, execID string, outcome *ExecutionOutcome) {
-	logs, err := s.GetNodeLogs(ctx, GetNodeLogsOptions{Node: node, ExecID: execID, Lines: executionLogLines})
+func (s *Service) readExecutionLog(ctx context.Context, node string, execID string, env []string, outcome *ExecutionOutcome) {
+	logs, err := s.GetNodeLogs(ctx, GetNodeLogsOptions{Node: node, ExecID: execID, Lines: executionLogLines, env: env})
 	if err != nil {
 		outcome.LogError = err.Error()
 		return

@@ -49,7 +49,7 @@ func validateTaskEnv(env []string) error {
 		if key == "PATH" || strings.HasPrefix(key, "LD_") || strings.HasPrefix(key, "OPENSVC_") {
 			return fmt.Errorf("env %s is refused: PATH, LD_* and OPENSVC_* change what the command runs", key)
 		}
-		if len(variable) > maxTaskEnvBytes || strings.ContainsAny(value, "\x00\n\r") {
+		if len(variable) > maxTaskEnvBytes || strings.ContainsAny(value, "\x00\n\r\f") {
 			return fmt.Errorf("env %s must be at most %d bytes, on one line", key, maxTaskEnvBytes)
 		}
 		if seen[key] {
