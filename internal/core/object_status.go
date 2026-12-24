@@ -29,7 +29,7 @@ type ObjectStatus struct {
 	InstanceNodes    []string               `json:"instance_nodes" jsonschema:"the sorted node names with an object instance"`
 	UnreportedNodes  []string               `json:"unreported_nodes,omitempty" jsonschema:"the nodes of the scope whose instance the daemon answering does not know: the availability and the counts leave it out, and it may be up there. The node is down, or its data is ignored, data_ignored in get_node_status, as during an upgrade; absent when every instance is known"`
 	Flex             *InstanceFlexConfig    `json:"flex,omitempty" jsonschema:"for a flex object, the instances it wants up: target, between min and max; to read beside up_instances_count; absent for the other topologies"`
-	Volume           *ObjectVolume          `json:"volume,omitempty" jsonschema:"for a vol, the pool that served it, its size and what it holds; absent for the other kinds"`
+	Volume           *ObjectVolume          `json:"volume,omitempty" jsonschema:"for a vol, the pool that served it, its size and what it holds; absent for the other kinds, and when the daemon gives none of them"`
 	// Datastore, Registry and Store are what the configuration of an
 	// object holding keys says of it, from daemons of v3.0.0-rc74 on, as
 	// the node that last published the configuration read it.
@@ -40,7 +40,7 @@ type ObjectStatus struct {
 
 // ObjectVolume is the storage of a vol object.
 type ObjectVolume struct {
-	Pool      string `json:"pool" jsonschema:"the pool that served the volume"`
+	Pool      string `json:"pool" jsonschema:"the pool that served the volume, empty when the daemon names none"`
 	SizeBytes int64  `json:"size_bytes" jsonschema:"the size of the volume in bytes"`
 	UsedBytes *int64 `json:"used_bytes,omitempty" jsonschema:"what the volume holds in bytes, the most an instance measured; absent when none measured it, and from daemons before v3.0.0-rc74"`
 }
@@ -223,7 +223,7 @@ func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatu
 		Store:            objectStore(data.Store),
 		Flex:             data.Flex,
 	}
-	if reference.Kind == "vol" && data.Pool != "" {
+	if reference.Kind == "vol" && (data.Pool != "" || data.Size != 0 || data.Used != nil) {
 		result.Volume = &ObjectVolume{Pool: boundedDaemonText(data.Pool, maxObjectStoreURLRunes), SizeBytes: data.Size, UsedBytes: data.Used}
 	}
 	if data.Availability != nil {

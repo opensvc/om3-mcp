@@ -49,7 +49,8 @@ type ObjectInstanceStatus struct {
 	LastStartedAt       string                `json:"last_started_at" jsonschema:"the last instance start timestamp reported by OpenSVC"`
 	UpdatedAt           string                `json:"updated_at" jsonschema:"the last instance status update timestamp reported by OpenSVC; use it to assess freshness"`
 	MonitorState        string                `json:"monitor_state" jsonschema:"the instance monitor state"`
-	Issues              []string              `json:"issues,omitempty" jsonschema:"at most 10 reasons, of at most 500 code points each, keeping the instance from being orchestrated as usual, for the operator to act on, even in the state idle, as a version of its configuration deleted or purged on the other nodes while this one was away; absent when none, and from daemons before v3.0.0-rc69"`
+	Issues              []string              `json:"issues,omitempty" jsonschema:"at most 10 reasons, of at most 500 code points each, keeping the instance from being orchestrated as usual, for the operator to act on, even in the state idle, as a version of its configuration deleted or purged on the other nodes while this one was away; absent when none, and from daemons before v3.0.0-rc68"`
+	IssuesTruncated     bool                  `json:"issues_truncated,omitempty" jsonschema:"whether issues were left out past 10"`
 	GlobalExpect        string                `json:"global_expect" jsonschema:"the instance monitor global target state"`
 	LocalExpect         string                `json:"local_expect" jsonschema:"the instance monitor local target state"`
 	OrchestrationID     string                `json:"orchestration_id" jsonschema:"the current orchestration identifier, if any"`
@@ -187,7 +188,7 @@ func (s *Service) ListObjectInstances(ctx context.Context, options ListObjectIns
 		}
 		if item.Data.Monitor != nil {
 			instance.MonitorState = item.Data.Monitor.State
-			instance.Issues = boundedIssues(item.Data.Monitor.Issues)
+			instance.Issues, instance.IssuesTruncated = boundedIssues(item.Data.Monitor.Issues)
 			instance.GlobalExpect = item.Data.Monitor.GlobalExpect
 			instance.LocalExpect = item.Data.Monitor.LocalExpect
 			instance.OrchestrationID = item.Data.Monitor.OrchestrationID

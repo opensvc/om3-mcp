@@ -206,3 +206,32 @@ func TestObjectStatusNamesTheNodesUnreported(t *testing.T) {
 		}
 	}
 }
+
+func TestGetObjectStatusGivesTheFlexAndTheVolume(t *testing.T) {
+	read := func(path, data string) ObjectStatus {
+		t.Helper()
+		client := &recordingJSONGetter{t: t, path: "/api/object", query: url.Values{"path": {path}}, payload: `{"items":[{"meta":{"object":"` + path + `"},"data":` + data + `}]}`}
+		result, err := New(client).GetObjectStatus(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	flex := read("prod/svc/app", `{"avail":"up","topology":"flex","flex":{"target":2,"min":1,"max":3}}`)
+	if flex.Flex == nil || *flex.Flex.Target != 2 || *flex.Flex.Min != 1 || *flex.Flex.Max != 3 || flex.Volume != nil {
+		t.Errorf("flex %+v, volume %+v", flex.Flex, flex.Volume)
+	}
+	vol := read("prod/vol/data", `{"avail":"up","topology":"failover","pool":"p1","size":1024,"used":0}`)
+	if vol.Flex != nil || vol.Volume == nil || vol.Volume.Pool != "p1" || vol.Volume.SizeBytes != 1024 || vol.Volume.UsedBytes == nil || *vol.Volume.UsedBytes != 0 {
+		t.Errorf("flex %+v, volume %+v", vol.Flex, vol.Volume)
+	}
+	if vol := read("prod/vol/data", `{"avail":"up","pool":"p1","size":1024}`); vol.Volume.UsedBytes != nil {
+		t.Errorf("a volume not measured is given as empty")
+	}
+	if vol := read("prod/vol/data", `{"avail":"up","size":1024,"used":512}`); vol.Volume == nil || vol.Volume.SizeBytes != 1024 || *vol.Volume.UsedBytes != 512 {
+		t.Errorf("a volume of no pool lost its size: %+v", vol.Volume)
+	}
+	if vol := read("prod/vol/data", `{"avail":"up"}`); vol.Volume != nil {
+		t.Errorf("volume %+v given for a daemon that gives none", vol.Volume)
+	}
+}

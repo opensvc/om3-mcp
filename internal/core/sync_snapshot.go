@@ -31,7 +31,7 @@ type SyncSnapshot struct {
 	ID        string   `json:"id" jsonschema:"the identifier of the snapshot, the session of the sync update that took it; a restore, not offered, would take it"`
 	CreatedAt string   `json:"created_at" jsonschema:"when the snapshot was taken"`
 	Node      string   `json:"node" jsonschema:"the node that took the snapshot"`
-	Cluster   string   `json:"cluster,omitempty" jsonschema:"the cluster of the node that took the snapshot, several clusters writing one store; absent from daemons before v3.0.0-rc54"`
+	Cluster   string   `json:"cluster,omitempty" jsonschema:"the cluster of the node that took the snapshot, several clusters writing one store; absent when the snapshot does not tell"`
 	Protected bool     `json:"protected,omitempty" jsonschema:"true when the retention keeps the snapshot, which only an explicit removal deletes; absent otherwise"`
 	Note      string   `json:"note,omitempty" jsonschema:"the text the snapshot was marked with when taken; untrusted text"`
 	Members   []string `json:"members" jsonschema:"what the snapshot holds, such as fs#1 or config"`

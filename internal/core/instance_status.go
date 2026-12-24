@@ -131,14 +131,14 @@ type InstanceScheduleConfig struct {
 	RequireCollector   bool    `json:"require_collector" jsonschema:"whether the action requires the collector"`
 	RequireProvisioned bool    `json:"require_provisioned" jsonschema:"whether the action requires provisioning"`
 	ScheduleTriggers
+	OneInstance bool `json:"one_instance,omitempty" jsonschema:"true when one instance of the object runs the action, the first node of the scope able to, rather than each; absent when false, and from daemons before v3.0.0-rc78"`
 }
 
 // ScheduleTriggers is what runs a scheduled action beside its schedule
-// expression, and where.
+// expression.
 type ScheduleTriggers struct {
-	On          []string `json:"on,omitzero" jsonschema:"bounded events running the action, each an event kind and the values its fields must have, as NetworkPeersUpdated,name=backend1; absent when none, and from daemons before v3.0.0-rc47"`
-	Pace        string   `json:"pace,omitempty" jsonschema:"how the runs the events ask for are paced, as @30s, at most one each 30 seconds, or @30s backoff @1m; absent when none, and from daemons before v3.0.0-rc47"`
-	OneInstance bool     `json:"one_instance,omitempty" jsonschema:"true when one instance of the object runs the action, the first node of the scope able to, rather than each; absent when false, and from daemons before v3.0.0-rc78"`
+	On   []string `json:"on,omitzero" jsonschema:"bounded events running the action, each an event kind and the values its fields must have, as NetworkPeersUpdated,name=backend1; absent when none, and from daemons before v3.0.0-rc47"`
+	Pace string   `json:"pace,omitempty" jsonschema:"how the runs the events ask for are paced, as @30s, at most one each 30 seconds, or @30s backoff @1m; absent when none, and from daemons before v3.0.0-rc47"`
 }
 
 type InstanceSubsetConfig struct {
@@ -165,7 +165,7 @@ type InstanceMonitorDetail struct {
 	State                   string                             `json:"state" jsonschema:"exact monitor state, including unknown values"`
 	StateUpdatedAt          *string                            `json:"state_updated_at" jsonschema:"monitor state timestamp, or null"`
 	StateReason             string                             `json:"state_reason,omitempty" jsonschema:"reason, at most 500 code points, of a failure state the state alone does not say, as the object a wait for a hard affinity gave up on; absent otherwise, and from daemons before v3.0.0-rc66"`
-	Issues                  []string                           `json:"issues,omitzero" jsonschema:"bounded reasons keeping the instance from being orchestrated as usual, for the operator to act on, even in the state idle, as a version of its configuration deleted or purged on the other nodes while this one was away; absent when none, and from daemons before v3.0.0-rc69"`
+	Issues                  []string                           `json:"issues,omitzero" jsonschema:"bounded reasons keeping the instance from being orchestrated as usual, for the operator to act on, even in the state idle, as a version of its configuration deleted or purged on the other nodes while this one was away; absent when none, and from daemons before v3.0.0-rc68"`
 	MonitorActionExecutedAt *string                            `json:"monitor_action_executed_at" jsonschema:"last monitor action timestamp, or null"`
 	Preserved               bool                               `json:"preserved" jsonschema:"exact monitor preserved flag"`
 	UpdatedAt               *string                            `json:"updated_at" jsonschema:"monitor publication timestamp, or null"`
@@ -213,7 +213,7 @@ type InstanceStatusFields struct {
 	Resources     map[string]InstanceResourceDetail `json:"resources,omitzero" jsonschema:"bounded complete diagnostic resource statuses keyed by RID"`
 	Running       []InstanceRunningInfo             `json:"running,omitzero" jsonschema:"running actions sorted by RID timestamp PID and session"`
 	Hostname      *string                           `json:"hostname,omitempty" jsonschema:"reported encapsulated hostname when supplied"`
-	StatusGroup   map[string]string                 `json:"status_group,omitzero" jsonschema:"bounded status of the resources of each driver group, as ip, disk, fs, app or container, aggregated by the daemon; an optional resource counts in its group; absent when the instance has no resource, and from daemons before v3.0.0"`
+	StatusGroup   map[string]string                 `json:"status_group,omitzero" jsonschema:"bounded status of the resources of each driver group, as ip, disk, fs, app or container, aggregated by the daemon; an optional resource counts in its group; absent when the instance has no resource, and from daemons before v3.0.0-rc81"`
 	ConfigCsum    string                            `json:"config_csum,omitempty" jsonschema:"checksum of the configuration this status was computed from: other than config.csum, the status is the one of a former configuration, refresh_instance_status computes it again; absent from daemons before v3.0.0-rc54"`
 	Usage         *InstanceVolumeUsage              `json:"usage,omitempty" jsonschema:"what a volume holds on this node; absent for another kind of object, a volume not up or with no filesystem, and from daemons before v3.0.0-rc57"`
 	RPOBreachedAt *string                           `json:"rpo_breached_at,omitempty" jsonschema:"when the copy of the data this node keeps breaches, or breached, its recovery point objective, the earliest of its resources: past it, this node taking over would lose more data than allowed; absent when no resource keeps a copy here, and from daemons before v3.0.0-rc42"`
@@ -411,10 +411,11 @@ func instanceStatusShapes() map[string]*instanceStatusShape {
 		"restart": integer, "restart_delay": integer,
 		"is_shared": boolean, "holds": holds, "uses": listOf(identity, 200, ""),
 	}, "is_disabled", "is_monitored", "is_standby")
+	event := &instanceStatusShape{kind: "text", limit: maxScheduleIdentityRunes}
 	schedule := object(map[string]*instanceStatusShape{
 		"key": identity, "action": identity, "schedule": text, "max_parallel": integer,
 		"require": text, "require_collector": boolean, "require_provisioned": boolean,
-		"on": listOf(text, maxScheduleEvents), "pace": text, "one_instance": boolean,
+		"on": listOf(event, maxScheduleEvents), "pace": event, "one_instance": boolean,
 	}, "key", "action", "schedule", "max_parallel", "require_collector", "require_provisioned")
 	config := object(map[string]*instanceStatusShape{
 		"csum": identity, "priority": integer, "scope": listOf(identity, 200), "updated_at": date,

@@ -64,6 +64,7 @@ type ScheduleEntry struct {
 	RequireCollector   bool    `json:"require_collector" jsonschema:"whether OpenSVC requires collector availability before running the action"`
 	RequireProvisioned bool    `json:"require_provisioned" jsonschema:"whether OpenSVC requires the object to be provisioned before running the action"`
 	ScheduleTriggers
+	OnTruncated bool `json:"on_truncated,omitempty" jsonschema:"whether events were left out of on past 20"`
 }
 
 type daemonScheduleList struct {
@@ -296,8 +297,8 @@ func projectScheduleEntry(raw daemonScheduleItem, target scheduleTarget) (Schedu
 	if err := validateScheduleTimestamp("next_run_at", raw.Data.NextRunAt); err != nil {
 		return ScheduleEntry{}, err
 	}
-	triggers := raw.Data.ScheduleTriggers
-	triggers.On, _ = boundedStrings(triggers.On, maxScheduleEvents)
+	triggers, onTruncated := raw.Data.ScheduleTriggers, false
+	triggers.On, onTruncated = boundedStrings(triggers.On, maxScheduleEvents)
 	for index, event := range triggers.On {
 		triggers.On[index] = boundedDaemonText(event, maxScheduleIdentityRunes)
 	}
@@ -308,6 +309,7 @@ func projectScheduleEntry(raw daemonScheduleItem, target scheduleTarget) (Schedu
 	return ScheduleEntry{
 		Reason:             boundedDaemonText(raw.Data.Reason, maxScheduleIdentityRunes),
 		ScheduleTriggers:   triggers,
+		OnTruncated:        onTruncated,
 		Object:             raw.Meta.Object,
 		Node:               raw.Meta.Node,
 		Key:                raw.Data.Key,

@@ -282,8 +282,9 @@ field is absent when every instance is known.
 
 `flex`, for a flex object, gives the instances wanted up, `target`, between
 `min` and `max`, to read beside `up_instances_count`. `volume`, for a vol, gives
-its `pool`, its `size_bytes`, and `used_bytes`, the most an instance measured,
-from v3.0.0-rc74, absent when none did.
+its `pool`, empty when the daemon names none, its `size_bytes`, and
+`used_bytes`, the most an instance measured, from v3.0.0-rc74, absent when none
+did.
 
 The smaller the `priority`, the sooner the actions of the object are served. As
 of v3.0.3, those of an object of a negative one run at once, whatever

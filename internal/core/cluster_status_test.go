@@ -302,3 +302,26 @@ func TestClusterStatusArbitratorsLeaveTheCredentialsOut(t *testing.T) {
 		t.Fatalf("got %+v", list)
 	}
 }
+
+func TestClusterStatusGivesTheIssuesOfIdleInstances(t *testing.T) {
+	issues, _ := json.Marshal([]string{strings.Repeat("é", 600), "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"})
+	client := &fakeJSONGetter{t: t, payload: `{"cluster":{"node":{"n1":{
+		"instance":{"prod/svc/app":{"monitor":{"state":"idle","issues":` + string(issues) + `}},"prod/svc/web":{"monitor":{"state":"idle"}}}
+	}},"object":{"prod/svc/app":{"avail":"down"},"prod/svc/web":{"avail":"up"}}}}`}
+	result, err := New(client).GetClusterStatus(context.Background(), GetClusterStatusOptions{ObjectLimit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := result.Objects.Items[0]
+	if app.InstanceMonitorsTotal != 1 || app.InstanceMonitors[0].State != "idle" || len(app.InstanceMonitors[0].Issues) != maxInstanceIssues || len([]rune(app.InstanceMonitors[0].Issues[0])) != maxInstanceIssueRunes || !app.InstanceMonitors[0].IssuesTruncated {
+		t.Errorf("instance idle with issues %+v", app.InstanceMonitors)
+	}
+	// The count covers the pages not read, which no state count tells of.
+	result, err = New(client).GetClusterStatus(context.Background(), GetClusterStatusOptions{ObjectCursor: "prod/svc/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if web := result.Objects.Items[0]; web.InstanceMonitorsTotal != 0 || result.Objects.StateCounts.InstancesWithIssues != 1 {
+		t.Errorf("instance idle without issue listed, or the one of the other page not counted: %+v %+v", web, result.Objects.StateCounts)
+	}
+}

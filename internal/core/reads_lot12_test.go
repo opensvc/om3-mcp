@@ -242,3 +242,14 @@ func TestGetInstanceResourceFileReadsADeclaredFileOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestListInstanceSyncSnapshotsGivesTheProtection(t *testing.T) {
+	snapshots, err := New(&recordingJSONGetter{t: t, path: "/api/node/name/n1/instance/path/prod/svc/app/sync/snapshots", query: url.Values{"rid": {"sync"}}, payload: `{"items":[{"meta":{"node":"n1","object":"prod/svc/app","rid":"sync#1"},"data":{"rid":"sync#1","id":"a","created_at":"` + daemonAtJSON + `","node":"n1","members":[],"location":"l","cluster":"c1","protected":true,"note":"before the upgrade"}}]}`}).
+		ListInstanceSyncSnapshots(context.Background(), ListInstanceSyncSnapshotsOptions{Path: "prod/svc/app", Node: "n1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot := snapshots.Snapshots[0]; snapshot.Cluster != "c1" || !snapshot.Protected || snapshot.Note != "before the upgrade" {
+		t.Errorf("snapshot %+v", snapshot)
+	}
+}

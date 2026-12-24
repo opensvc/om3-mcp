@@ -306,7 +306,7 @@ publishes, and leaves out when none or false:
 | `max_parallel` | Required configured maximum parallel runs |
 | `require` | Optional raw resource requirement |
 | `require_collector`, `require_provisioned` | Required collector and provisioning flags |
-| `on`, `pace` | Optional events running the action, at most 20, and how the runs they ask for are paced; from v3.0.0-rc47 |
+| `on`, `pace` | Optional events running the action, at most 20, and how the runs they ask for are paced, at most 512 code points each; from v3.0.0-rc47 |
 | `one_instance` | `true` when one instance of the object runs the action rather than each; from v3.0.0-rc78 |
 
 ##### `monitor`
@@ -325,7 +325,7 @@ which are optional.
 | `orchestration_is_done` | Reported orchestration completion flag |
 | `state`, `state_updated_at` | Exact monitor state and its date, or `null` for the date |
 | `state_reason` | Why the instance is in a failure state the state alone does not say, as the object a wait for a hard affinity gave up on, at most 500 code points as in `get_object_status`; absent otherwise, and from daemons before v3.0.0-rc66 |
-| `issues` | What keeps the instance from being orchestrated as usual, for the operator to act on, even in the state `idle`, as a version of its configuration deleted or purged on the other nodes while this one was away; at most 10, of at most 500 code points each; absent when none, and from daemons before v3.0.0-rc69 |
+| `issues` | What keeps the instance from being orchestrated as usual, for the operator to act on, even in the state `idle`, as a version of its configuration deleted or purged on the other nodes while this one was away; at most 10, of at most 500 code points each; absent when none, and from daemons before v3.0.0-rc68 |
 | `monitor_action_executed_at` | Last monitor action date, or `null` |
 | `preserved` | Reported preserved flag |
 | `updated_at` | Monitor publication date, or `null` |
@@ -346,7 +346,7 @@ returned in a published status block. Other status fields are optional.
 | `resources` | Resource status map keyed by RID; fields below |
 | `running` | Running actions with required `rid`, `session_id`, integer `pid`, and nullable `at` |
 | `hostname` | Reported hostname when supplied |
-| `status_group` | Status of the resources of each driver group, as `ip`, `disk`, `fs`, `app`, aggregated by the daemon, at most 32 groups; from v3.0.0 |
+| `status_group` | Status of the resources of each driver group, as `ip`, `disk`, `fs`, `app`, aggregated by the daemon, at most 32 groups; from v3.0.0-rc81 |
 | `config_csum` | Checksum of the configuration the status was computed from: other than `config.csum`, the status is the one of a former configuration; from v3.0.0-rc54 |
 | `usage` | For a volume, the bytes it holds on the node, `used`, and may hold, `size`, as of `measured_at`; from v3.0.0-rc57 |
 | `rpo_breached_at` | When the copy of the data the node keeps breaches, or breached, its recovery point objective, the earliest of its resources; absent when none keeps a copy here; from v3.0.0-rc42 |
@@ -671,7 +671,8 @@ it: `object`, a freeze of the object, or `instance`, a freeze of this
 instance alone, or one frozen before the freeze of the object. `stopped_at`,
 from v3.0.0-rc40, is when the instance was stopped on purpose: the daemon does
 not start it again on its own. `issues` is the one of the monitor, as
-`get_instance_status` gives it. Each is absent when there is none. Instance pagination is recalculated from current daemon inventory
+`get_instance_status` gives it, `issues_truncated` telling one left out past
+10. Each is absent when there is none. Instance pagination is recalculated from current daemon inventory
 and is not a snapshot.
 
 ### `refresh_instance_status`

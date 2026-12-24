@@ -271,8 +271,8 @@ state and, when the daemon gives one, `state_reason`, sorted by node.
 state the state alone does not explain, such as a wait for a hard affinity
 given up; it is cut after 500 characters with `state_reason_truncated`, and
 absent from daemons older than the field. `issues` is what keeps the instance
-from being orchestrated as usual, at most 10 of 500 characters each, from
-v3.0.0-rc69. `instance_monitors_total` gives their number before
+from being orchestrated as usual, at most 10 of 500 characters each,
+`issues_truncated` telling one left out, from v3.0.0-rc68. `instance_monitors_total` gives their number before
 the limits. The list holds at most 50 entries per object and 200 per page,
 spent in path order: an orchestration of every instance at once, a cluster
 boot for instance, would otherwise fill a page with up to 10,000 entries.
@@ -290,7 +290,8 @@ even when the object's aggregate `overall` is `down`.
 strings. `state_counts.instance_monitor_state` counts the instances of those
 actors that report a monitor, `idle` included, by exact monitor state; it
 covers every page, so a count other than `idle` tells to read the next object
-pages. Empty and previously unknown values remain separate entries. The MCP
+pages. So does `state_counts.instances_with_issues`, the instances with
+`issues`, `idle` ones among them, absent when there is none. Empty and previously unknown values remain separate entries. The MCP
 does not merge `up` with `stdby up`, create an `other` bucket, or select
 "problem" objects.
 
