@@ -12,6 +12,8 @@ day.
 | `cluster-status.txt` | The fields of the answer to `GET /api/cluster/status` at that commit, with their JSON types |
 | `cluster-status-used.txt` | The ones the core reads |
 | `check.sh` | Fails when om3, at a branch or a tag, breaks one of those operations or fields |
+| `news.sh` | Tells what om3 has that the files above do not |
+| `issue.sh` | Keeps one GitHub issue of these news |
 | `update.sh` | Takes om3, at a branch or a tag, as the new reference |
 | `status_fields.go`, `lib.sh` | What the scripts share |
 
@@ -43,8 +45,17 @@ of om3.
   operation gone, a parameter now required, a response of another shape; and on
   a field read of the cluster status gone or of another type.
 
+- **`news.sh` runs there too**, against `main`, and never fails for what it
+  finds: the fields, the parameters and the codes of error added to the
+  operations in use, the fields of the cluster status, the new operations, and
+  the titles of the new entries of the changelog of om3, for the changes of
+  behavior no description shows. A failure to read them fails the job, and
+  never passes for no news. On `main` and daily, the workflow keeps one
+  issue of them, which it closes once the contract follows om3.
+
 - **Following om3**: adapt the code and its tests to what is worth it, then
-  take om3 as the new reference, in the same pull request:
+  take om3 as the new reference, in the same pull request; the next run
+  closes the issue:
 
   ```sh
   contract/update.sh main
