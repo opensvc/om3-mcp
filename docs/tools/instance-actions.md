@@ -197,12 +197,13 @@ of tasks alone needs no start. `run_task` forks `om <path> instance run --rid
 - `env` exports `KEY=VALUE` variables to the commands, after those of the
   configuration: at most 32, 4096 bytes each, one line, the key
   `^[A-Z_][A-Z0-9_]*$`. `PATH`, `LD_*` and `OPENSVC_*` are refused: they
-  change what the command runs rather than what it does. The values are
-  never returned. The journal of the execution, which `log_tail` and
-  `get_node_logs` with `exec_id` read, shows them masked, `--env KEY=xxx`;
-  the daemon line of the API request, under the same session but without
-  the exec id, shows them in clear, an om3 defect: `get_node_logs` filtered
-  on `session_id` returns it.
+  change what the command runs rather than what it does. The daemon
+  logs the command line of the run, and keeps it in its executions, with the
+  values in clear, an om3 defect: under the exec id since v3.0.1, under the
+  session id alone before. The MCP masks them, `--env KEY=xxx`, in what
+  `log_tail`, `get_node_logs`, `get_instance_logs` and
+  `list_daemon_executions` return, whatever the daemon. They stay in clear in
+  the journal of the node, and in the output of a command that writes them.
 - The task decides whether it runs: `run_requires`, `max_parallel` ("task is
   already running n times") and `snooze` refuse a run inside the execution,
   which fails; the reason is in `log_tail`. The MCP does not guard them.

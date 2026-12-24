@@ -721,7 +721,7 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 			return NodeLogEntry{}, fmt.Errorf("node log returned unexpected %s id %q", name, boundInstanceLogField(ids[1]))
 		}
 	}
-	message := normalizeInstanceLogText(payload.Message)
+	message := normalizeInstanceLogText(maskEnvValues(payload.Message))
 	if message == "" {
 		return NodeLogEntry{}, fmt.Errorf("node log entry has no message")
 	}

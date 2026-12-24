@@ -63,7 +63,7 @@ type DaemonExecution struct {
 	RID              *string `json:"rid" jsonschema:"resource identifier reported by OpenSVC, or null when this execution is not resource-specific"`
 	Title            *string `json:"title" jsonschema:"bounded execution title reported by OpenSVC, or null when absent"`
 	TitleTruncated   bool    `json:"title_truncated" jsonschema:"whether the execution title exceeded the 512-rune limit"`
-	Command          string  `json:"command" jsonschema:"bounded command reported by OpenSVC; this root-only field can contain operational arguments"`
+	Command          string  `json:"command" jsonschema:"bounded command reported by OpenSVC; this root-only field can contain operational arguments; the values of its --env flags are masked, as --env NAME=xxx"`
 	CommandTruncated bool    `json:"command_truncated" jsonschema:"whether the command exceeded the 2048-rune limit"`
 	State            string  `json:"state" jsonschema:"exact execution state reported by OpenSVC without MCP reclassification"`
 	Error            *string `json:"error" jsonschema:"bounded execution error reported by OpenSVC, or null when absent"`
@@ -336,7 +336,7 @@ func validateDaemonExecutionResponse(item daemonExecutionResponse) (parsedDaemon
 }
 
 func daemonExecutionOutput(raw daemonExecutionResponse) (DaemonExecution, int) {
-	command, commandTruncated := boundedRunes(raw.Command, maxDaemonExecutionCommandRunes)
+	command, commandTruncated := boundedRunes(maskEnvValues(raw.Command), maxDaemonExecutionCommandRunes)
 	result := DaemonExecution{
 		SessionID: raw.SessionID, ExecID: raw.ExecID, OrchestrationID: raw.OrchestrationID,
 		Node: raw.Node, Path: raw.Path, Origin: raw.Origin, RID: raw.RID,
@@ -345,13 +345,13 @@ func daemonExecutionOutput(raw daemonExecutionResponse) (DaemonExecution, int) {
 	}
 	textRunes := daemonExecutionStringRunes(result)
 	if raw.Title != nil {
-		value, truncated := boundedRunes(*raw.Title, maxDaemonExecutionTitleRunes)
+		value, truncated := boundedRunes(maskEnvValues(*raw.Title), maxDaemonExecutionTitleRunes)
 		result.Title = &value
 		result.TitleTruncated = truncated
 		textRunes += len([]rune(value))
 	}
 	if raw.Error != nil {
-		value, truncated := boundedRunes(*raw.Error, maxDaemonExecutionErrorRunes)
+		value, truncated := boundedRunes(maskEnvValues(*raw.Error), maxDaemonExecutionErrorRunes)
 		result.Error = &value
 		result.ErrorTruncated = truncated
 		textRunes += len([]rune(value))

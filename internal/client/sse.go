@@ -37,7 +37,7 @@ func (c *Client) GetSSE(
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("request OpenSVC daemon %s: %w", path, err)
+		return requestError(path, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {

@@ -166,7 +166,7 @@ func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode stri
 	if payload.Node != "" && payload.Node != expectedNode {
 		return InstanceLogEntry{}, fmt.Errorf("instance log returned unexpected node %q", payload.Node)
 	}
-	payload.Message = normalizeInstanceLogText(payload.Message)
+	payload.Message = normalizeInstanceLogText(maskEnvValues(payload.Message))
 	if payload.Message == "" {
 		return InstanceLogEntry{}, fmt.Errorf("instance log entry has no message")
 	}

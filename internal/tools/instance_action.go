@@ -192,7 +192,7 @@ func RegisterInstanceActionTools(registrar *Registrar, service *core.Service) er
 			Title: "Run task",
 			Description: "Run tasks of the instance of one OpenSVC svc or vol object on one node, task#<name> resources, each the command, script or container its configuration names: the daemon of that node runs them at once, outside of the orchestration, and a task may do anything its command does. Name the tasks in rids: a run without them would run every task. " +
 				"A task whose author asks a human to confirm each run, confirmation=true, is refused: the MCP does not confirm for them; an operator runs om <path> instance run --rid task#<name> --confirm on the node. " +
-				"env exports variables to the commands; their values are never returned. The task decides whether it runs: run_requires or max_parallel refuse a run in the execution, the reason in log_tail. " +
+				"env exports variables to the commands; the MCP masks their values in the logs and executions it returns, but not what a command writes of them itself. The task decides whether it runs: run_requires or max_parallel refuse a run in the execution, the reason in log_tail. " +
 				"Returns, per task, output_logged, its log keyword: true, get_node_logs on the node filtered on the exec_id gives its stdout and stderr; and its last run read again, last_run_exitcode and last_run_at, this_run telling whether it is the run of this call. A task longer than wait_seconds returns completed false, to follow with list_daemon_executions. " +
 				instanceExecutionFollowUp + "Requires admin on the object namespace.",
 			Annotations: actionAnnotations(true, false),
