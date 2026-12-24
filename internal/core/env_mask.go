@@ -17,6 +17,10 @@ var envFlag = regexp.MustCompile(`(?s)((?:^|\s)--env(?:=|\s+))((?:'[^']*(?:'|$)|
 // with a dash.
 var engineEnvFlag = regexp.MustCompile(`( -e [^ =]+=)(?:[^ ]| +[^ -])*`)
 
+// maskedEnv is a NAME=value om masked itself, with what the text puts after
+// it, as the quote or the bracket closing the command line.
+var maskedEnv = regexp.MustCompile(`^[^'"\\=]+=xxx(?:[\]:,;)]*$|')`)
+
 var shellQuoting = strings.NewReplacer(`'`, "", `"`, "", `\`, "")
 
 // maskEnvValues masks the values of the --env NAME=value flags of a text, as
@@ -30,15 +34,15 @@ func maskEnvValues(text string) string {
 }
 
 // maskEngineEnv masks the -e flags om3 gives a container engine. They come
-// before the labels, which every run has: what follows is the run_args, the
-// image and the command of the configuration, left as they are.
+// before the labels of om3, which every run has: what follows is the
+// run_args, the image and the command of the configuration, left as they are.
 func maskEngineEnv(text string) string {
 	_, run, found := strings.Cut(text, " container run ")
 	if !found {
 		return text
 	}
 	flags, rest := run, ""
-	if labels := strings.Index(run, " --label "); labels >= 0 {
+	if labels := strings.Index(run, " --label com.opensvc."); labels >= 0 {
 		flags, rest = run[:labels], run[labels:]
 	}
 	// The cut leaves out the space before the first flag.
@@ -65,6 +69,9 @@ func maskEnvFlags(text string) string {
 	}
 	return envFlag.ReplaceAllStringFunc(text, func(match string) string {
 		parts := envFlag.FindStringSubmatch(match)
+		if end := maskedEnv.FindStringIndex(parts[2]); end != nil {
+			return parts[1] + parts[2][:end[1]] + maskEnvFlags(parts[2][end[1]:])
+		}
 		name, _, assigned := strings.Cut(parts[2], "=")
 		if !assigned {
 			return match

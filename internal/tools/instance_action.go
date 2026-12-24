@@ -54,7 +54,7 @@ type RunTaskInput struct {
 	Path            string   `json:"path" jsonschema:"the exact canonical OpenSVC svc or vol object path; no wildcard or selector"`
 	Node            string   `json:"node" jsonschema:"the exact name of the node to run the tasks on; no wildcard, selector or the _ alias"`
 	Rids            []string `json:"rids" jsonschema:"the tasks to run, each an exact task#<name> resource id, one at least, at most 50"`
-	Env             []string `json:"env,omitempty" jsonschema:"optional KEY=VALUE variables exported to the commands of the tasks, after those of their configuration, at most 32, each at most 4096 bytes on one line, the key of capitals, digits and underscores; PATH, LD_* and OPENSVC_* are refused; no secret: the node keeps their values in clear in its journal"`
+	Env             []string `json:"env,omitempty" jsonschema:"optional KEY=VALUE variables exported to the commands of the tasks, after those of their configuration, at most 32 and 3072 bytes in all, each a text on one line without control characters, the key of capitals, digits and underscores; PATH, LD_* and OPENSVC_* are refused; no secret: the node keeps their values in clear in its journal"`
 	ConfigUpdatedAt string   `json:"config_updated_at,omitempty" jsonschema:"optional RFC 3339 time: leave it out unless this call follows update_object_config in this turn, then the last_modified it gave; the status or frozen times of a listing are not it. The daemon refuses with 409 a node whose configuration is older"`
 	WaitSeconds     int      `json:"wait_seconds,omitempty" jsonschema:"optional seconds to wait for the end of the execution, 1 to 60; omitted, 10"`
 }

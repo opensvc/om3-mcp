@@ -25,9 +25,14 @@ func TestMaskEnvValues(t *testing.T) {
 		`om run --env T=xxx`:                                   `om run --env T=xxx`,
 		"om run --env T=a\fb\rc --rid task#1":                  `om run --env T=xxx --rid task#1`,
 		// The command line of a container engine, joined with no quoting.
-		`/usr/bin/docker container run --name c -e A=clear -e B=two  clear words -e C= --label x=y -e D=conf image cmd -e E=1`: `/usr/bin/docker container run --name c -e A=xxx -e B=xxx -e C=xxx --label x=y -e D=conf image cmd -e E=1`,
-		`/usr/bin/podman container run -e T=it's "clear`:                                                                       `/usr/bin/podman container run -e T=xxx`,
-		`grep -e A=b file`:    `grep -e A=b file`,
+		`/usr/bin/docker container run --name c -e A=clear -e B=two  clear words -e C= --label com.opensvc.id=y -e D=conf image cmd -e E=1`: `/usr/bin/docker container run --name c -e A=xxx -e B=xxx -e C=xxx --label com.opensvc.id=y -e D=conf image cmd -e E=1`,
+		`/usr/bin/podman container run -e T=it's "clear`: `/usr/bin/podman container run -e T=xxx`,
+		`grep -e A=b file`: `grep -e A=b file`,
+		`/usr/bin/docker container run -e A=a --label b -e B=clear --label com.opensvc.id=1 image`: `/usr/bin/docker container run -e A=xxx --label b -e B=xxx --label com.opensvc.id=1 image`,
+		// Masked by om itself, the text around left as it is.
+		`>>> do run [om run --env A=xxx --env B=xxx] (origin daemon)`: `>>> do run [om run --env A=xxx --env B=xxx] (origin daemon)`,
+		`'om run --env A=xxx': exit code 1, om run --env 'B=clear'`:   `'om run --env A=xxx': exit code 1, om run --env B=xxx`,
+		`om run --env A=xxxclear --env A=xxx\'clear`:                  `om run --env A=xxx --env A=xxx`,
 		`unknown flag: --env`: `unknown flag: --env`,
 		`pass --env to set a variable, or --envfile A=b instead`: `pass --env to set a variable, or --envfile A=b instead`,
 	} {
@@ -41,12 +46,12 @@ func TestMaskEnvValues(t *testing.T) {
 // whatever their values hold.
 func TestTheLogOfARunMasksTheVariablesGiven(t *testing.T) {
 	env := []string{"TOKEN=a -b c", "MY_TOKEN=a -b cd", "EMPTY=", "ONE=1"}
-	line := "/usr/bin/docker container run -e TOKEN=a -b c -e MY_TOKEN=a -b cd -e EMPTY= -e ONE=1 --label x=1"
+	line := "/usr/bin/docker container run -e TOKEN=a -b c -e MY_TOKEN=a -b cd -e EMPTY= -e ONE=1 --label com.opensvc.id=1"
 	entry, err := parseNodeLogEntry([]byte(`{"MESSAGE":"`+line+`"}`), "node-a", "", NodeLogIDs{}, env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "/usr/bin/docker container run -e TOKEN=xxx -e MY_TOKEN=xxx -e EMPTY=xxx -e ONE=xxx --label x=1"; entry.Message != want {
+	if want := "/usr/bin/docker container run -e TOKEN=xxx -e MY_TOKEN=xxx -e EMPTY=xxx -e ONE=xxx --label com.opensvc.id=1"; entry.Message != want {
 		t.Errorf("got %q", entry.Message)
 	}
 }

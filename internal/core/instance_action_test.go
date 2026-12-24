@@ -385,6 +385,14 @@ func TestRunTaskReadsItsKeywordsThenItsLastRun(t *testing.T) {
 	if err != nil || len(result.Tasks) != 1 || result.Tasks[0].ThisRun || len(result.LogTail) != 1 || !strings.Contains(result.LogTail[0].Message, "already running") {
 		t.Fatalf("not this run: %+v %v", result, err)
 	}
+
+	// The journal of a run that failed is given without the variables of the
+	// run, a value holding what ends one on the line of an engine included.
+	client.logs = []string{execLogEntry("info", "task#touch: /usr/bin/docker container run -e TOKEN=clear -x --label clear --label com.opensvc.id=1 image")}
+	result, err = New(client).RunInstanceAction(context.Background(), "test/svc/web", "n1", InstanceActionRun, InstanceActionOptions{Rids: []string{"task#touch"}, Env: []string{"TOKEN=clear -x --label clear"}})
+	if err != nil || len(result.LogTail) != 1 || result.LogTail[0].Message != "task#touch: /usr/bin/docker container run -e TOKEN=xxx --label com.opensvc.id=1 image" {
+		t.Fatalf("log of a run with variables: %+v %v", result.LogTail, err)
+	}
 }
 
 func TestRunTaskRefusesBeforeTheCall(t *testing.T) {
@@ -394,22 +402,24 @@ func TestRunTaskRefusesBeforeTheCall(t *testing.T) {
 		keywords string
 		want     string
 	}{
-		"no rid":        {InstanceActionOptions{}, "", "one task#<name> at least"},
-		"not a task":    {InstanceActionOptions{Rids: []string{"fs#1"}}, "", "not a task"},
-		"unknown task":  {InstanceActionOptions{Rids: []string{"task#zz"}}, "", "not a resource of the service"},
-		"confirmation":  {InstanceActionOptions{Rids: []string{"task#guarded"}}, taskKeyword("task#guarded.confirmation", "yes"), "--confirm on n1"},
-		"scoped":        {InstanceActionOptions{Rids: []string{"task#echo"}}, taskKeyword("task#echo.confirmation", "false") + "," + taskKeyword("task#echo.confirmation@n1", "true"), "confirmation=true"},
-		"unreadable":    {InstanceActionOptions{Rids: []string{"task#echo"}}, taskKeyword("task#echo.confirmation", "{env.confirm}"), "confirmation=true"},
-		"ld preload":    {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"LD_PRELOAD=x"}}, "", "change what the command runs"},
-		"path":          {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"PATH=/tmp"}}, "", "change what the command runs"},
-		"env form feed": {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"A=b\fc"}}, "", "on one line"},
-		"opensvc":       {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"OPENSVC_RID=x"}}, "", "change what the command runs"},
-		"lower case":    {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"var=x"}}, "", "KEY=VALUE"},
-		"no value":      {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR"}}, "", "KEY=VALUE"},
-		"new line":      {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR=a\nb"}}, "", "one line"},
-		"twice":         {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR=a", "VAR=b"}}, "", "twice"},
-		"too many":      {InstanceActionOptions{Rids: []string{"task#echo"}, Env: slices.Repeat([]string{"VAR=a"}, 33)}, "", "at most 32"},
-		"too long":      {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR=" + strings.Repeat("x", 4096)}}, "", "4096 bytes"},
+		"no rid":              {InstanceActionOptions{}, "", "one task#<name> at least"},
+		"not a task":          {InstanceActionOptions{Rids: []string{"fs#1"}}, "", "not a task"},
+		"unknown task":        {InstanceActionOptions{Rids: []string{"task#zz"}}, "", "not a resource of the service"},
+		"confirmation":        {InstanceActionOptions{Rids: []string{"task#guarded"}}, taskKeyword("task#guarded.confirmation", "yes"), "--confirm on n1"},
+		"scoped":              {InstanceActionOptions{Rids: []string{"task#echo"}}, taskKeyword("task#echo.confirmation", "false") + "," + taskKeyword("task#echo.confirmation@n1", "true"), "confirmation=true"},
+		"unreadable":          {InstanceActionOptions{Rids: []string{"task#echo"}}, taskKeyword("task#echo.confirmation", "{env.confirm}"), "confirmation=true"},
+		"ld preload":          {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"LD_PRELOAD=x"}}, "", "change what the command runs"},
+		"path":                {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"PATH=/tmp"}}, "", "change what the command runs"},
+		"env form feed":       {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"A=b\fc"}}, "", "on one line"},
+		"env escape":          {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"A=\x1b[1mb"}}, "", "control characters"},
+		"env too long in all": {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"A=" + strings.Repeat("x", 2000), "B=" + strings.Repeat("x", 2000)}}, "", "3072 bytes in all"},
+		"opensvc":             {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"OPENSVC_RID=x"}}, "", "change what the command runs"},
+		"lower case":          {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"var=x"}}, "", "KEY=VALUE"},
+		"no value":            {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR"}}, "", "KEY=VALUE"},
+		"new line":            {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR=a\nb"}}, "", "one line"},
+		"twice":               {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR=a", "VAR=b"}}, "", "twice"},
+		"too many":            {InstanceActionOptions{Rids: []string{"task#echo"}, Env: slices.Repeat([]string{"VAR=a"}, 33)}, "", "at most 32"},
+		"too long":            {InstanceActionOptions{Rids: []string{"task#echo"}, Env: []string{"VAR=" + strings.Repeat("x", 4096)}}, "", "3072 bytes"},
 	} {
 		client := &instanceActionClient{instances: []string{instanceMonitorRecord("test/svc/web", "n1", "n/a", "idle")}, taskTypes: types, taskKeywords: tc.keywords}
 		if _, err := New(client).RunInstanceAction(context.Background(), "test/svc/web", "n1", InstanceActionRun, tc.options); err == nil || !strings.Contains(err.Error(), tc.want) || len(client.posts) != 0 {

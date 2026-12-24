@@ -8,11 +8,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
-	maxTaskEnv      = 32
-	maxTaskEnvBytes = 4096
+	maxTaskEnv = 32
+	// maxTaskEnvBytes bounds the variables of a run in all: the daemon logs
+	// them in one line, which the journal gives up to 4096 bytes.
+	maxTaskEnvBytes = 3072
 )
 
 // taskRunReadAgainFor bounds the reads of the last run of a task once the
@@ -40,7 +43,7 @@ func validateTaskEnv(env []string) error {
 	if len(env) > maxTaskEnv {
 		return fmt.Errorf("at most %d env variables are accepted", maxTaskEnv)
 	}
-	seen := make(map[string]bool, len(env))
+	seen, size := make(map[string]bool, len(env)), 0
 	for index, variable := range env {
 		key, value, ok := strings.Cut(variable, "=")
 		if !ok || !taskEnvKey.MatchString(key) {
@@ -49,8 +52,13 @@ func validateTaskEnv(env []string) error {
 		if key == "PATH" || strings.HasPrefix(key, "LD_") || strings.HasPrefix(key, "OPENSVC_") {
 			return fmt.Errorf("env %s is refused: PATH, LD_* and OPENSVC_* change what the command runs", key)
 		}
-		if len(variable) > maxTaskEnvBytes || strings.ContainsAny(value, "\x00\n\r\f") {
-			return fmt.Errorf("env %s must be at most %d bytes, on one line", key, maxTaskEnvBytes)
+		// A control character makes the line the daemon logs unreadable to
+		// the readers of the journal.
+		if strings.ContainsFunc(value, func(r rune) bool { return r != '\t' && unicode.IsControl(r) }) {
+			return fmt.Errorf("env %s must be a text on one line, without control characters", key)
+		}
+		if size += len(variable); size > maxTaskEnvBytes {
+			return fmt.Errorf("the env variables must be at most %d bytes in all", maxTaskEnvBytes)
 		}
 		if seen[key] {
 			return fmt.Errorf("env %s is given twice", key)

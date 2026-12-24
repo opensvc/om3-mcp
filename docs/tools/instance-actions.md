@@ -195,7 +195,8 @@ of tasks alone needs no start. `run_task` forks `om <path> instance run --rid
   --confirm` on the node; a value it cannot read as false, such as a
   reference, is taken as true.
 - `env` exports `KEY=VALUE` variables to the commands, after those of the
-  configuration: at most 32, 4096 bytes each, one line, the key
+  configuration: at most 32 and 3072 bytes in all, each a text on one line
+  without control characters, the tab aside, the key
   `^[A-Z_][A-Z0-9_]*$`. `PATH`, `LD_*` and `OPENSVC_*` are refused: they
   change what the command runs rather than what it does. The daemon
   logs the command line of the run, and keeps it in its executions, with the
