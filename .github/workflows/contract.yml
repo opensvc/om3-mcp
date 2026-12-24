@@ -1,12 +1,12 @@
 name: Contract
 
 # The operations of the daemon API this MCP calls (contract/routes.txt),
-# as the API it follows describes them (contract/om3-api.yaml), checked
-# against the API of opensvc/om3: its main branch, which its next releases
-# are made of, and its latest release, which clusters run. Daily too: a
-# change of om3 that breaks the MCP is known the day it lands, before any
-# pull request here. The test job of CI checks that contract/routes.txt is
-# the operations the core calls.
+# as the API it follows describes them (contract/om3-api.yaml), and the fields
+# of the cluster status it reads (contract/cluster-status-used.txt), checked
+# against opensvc/om3: its main branch, which its next releases are made of,
+# and its latest release, which clusters run. Daily too: a change of om3 that
+# breaks the MCP is known the day it lands, before any pull request here. The
+# test job of CI checks that both files are what the core uses.
 on:
   pull_request:
   push:
@@ -44,6 +44,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+          # The code of om3 runs here: what it leaves is for no other job.
+          cache: false
 
       # With the token of the workflow: the anonymous limit of the GitHub API,
       # shared by the runners of an address, would fail it now and then.
