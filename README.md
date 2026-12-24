@@ -26,6 +26,28 @@ The MCP has two listeners, each with one authentication model:
 
 See the [tool documentation](docs/tools/README.md) for inputs, outputs and usage.
 
+## Versions and compatibility
+
+`om3-mcp` follows [Semantic Versioning](https://semver.org), from 1.0.0 on. What
+a version promises is the names of the tools, their inputs and their outputs,
+the environment variables and the cluster catalogue:
+
+| Release | What it may hold |
+|---|---|
+| Major | One of these removed, renamed or of another type, an input now required |
+| Minor | A new tool, optional input, output field or setting |
+| Patch | Fixes |
+
+A client has to accept an output field it does not know. Texts for people and
+models, such as descriptions and error messages, change in any release, and the
+values the daemon reports, such as states, follow om3.
+
+The version of the MCP is not the one of om3. It supports the v3 releases of
+om3 and the release candidates of v3.0.0, in clusters of mixed versions too;
+the tool documentation says from which version a field or an action is there.
+The [contract](contract/README.md) names the om3 it follows, and CI checks it
+against the next one.
+
 ## Requirements
 
 - Go 1.25.5 or later to build from source.
