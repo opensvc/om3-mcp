@@ -63,6 +63,9 @@ POST /api/node/name/{nodename}/action/dequeue
 POST /api/node/name/{nodename}/action/drain
 POST /api/node/name/{nodename}/action/freeze
 POST /api/node/name/{nodename}/action/push/asset
+POST /api/node/name/{nodename}/action/push/disk
+POST /api/node/name/{nodename}/action/push/pkg
+POST /api/node/name/{nodename}/action/scan/capabilities
 POST /api/node/name/{nodename}/action/scsi/scan
 POST /api/node/name/{nodename}/action/unfreeze
 POST /api/node/name/{nodename}/daemon/action/restart
