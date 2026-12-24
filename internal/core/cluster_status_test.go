@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +93,7 @@ func TestGetClusterStatusPreservesFactsAndExactValues(t *testing.T) {
 	if !hasExactValueCount(result.Objects.StateCounts.Availability, "UP-CUSTOM", 1) || !hasExactValueCount(result.Objects.StateCounts.PlacementState, "elsewhere", 1) {
 		t.Errorf("exact state counts = %+v", result.Objects.StateCounts)
 	}
-	if len(object.InstanceMonitors) != 1 || object.InstanceMonitors[0] != (ClusterStatusInstanceMonitor{Node: "node-c", State: "provision failed", StateUpdatedAt: "2026-09-23T09:13:00Z", StateReason: "raw reason", GlobalExpect: "none"}) || object.InstanceMonitorsTotal != 1 || object.InstanceMonitorsTruncated || result.Objects.InstanceMonitorsTruncated {
+	if len(object.InstanceMonitors) != 1 || !reflect.DeepEqual(object.InstanceMonitors[0], ClusterStatusInstanceMonitor{Node: "node-c", State: "provision failed", StateUpdatedAt: "2026-09-23T09:13:00Z", StateReason: "raw reason", GlobalExpect: "none"}) || object.InstanceMonitorsTotal != 1 || object.InstanceMonitorsTruncated || result.Objects.InstanceMonitorsTruncated {
 		t.Errorf("instance monitors not idle = %+v (total %d, truncated %v, page truncated %v)", object.InstanceMonitors, object.InstanceMonitorsTotal, object.InstanceMonitorsTruncated, result.Objects.InstanceMonitorsTruncated)
 	}
 	// Instances of actor objects only, idle included; a non-actor or an

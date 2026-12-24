@@ -107,7 +107,9 @@ The daemon requires the global `root` grant.
 
 Each volume holds `path`, `pool`, `size_bytes` (the size the pool served),
 `is_orphan`, `children` and `charges`: the bytes it takes of other pools,
-sorted by pool, at most 32.
+sorted by pool, at most 32. From v3.0.0-rc57, `nodes` gives the nodes holding
+the volume, a copy on each for a replicated pool, at most 32,
+`nodes_truncated` telling a cut.
 
 `children` is the `children` keyword of the vol, which the volume resource
 of a svc merges, `<path>@<node>`, when it claims the volume at its

@@ -48,6 +48,12 @@ An empty `schedule` is a task OpenSVC does not run on a schedule, such as the
 backup of a store set to none: `scheduled` is `false`, a normal state, not an
 error; it is `true` for every entry with an expression.
 
+`on` gives the events running the action, at most 20, with or without a
+schedule, and `pace` how the runs they ask for are paced, from v3.0.0-rc47.
+`one_instance` is true for an action one instance of the object runs rather
+than each, and `reason` says why the scheduler leaves an action unplanned, as
+`runs on n1`, from v3.0.0-rc78. Each is absent when there is none.
+
 `last_run_at` is `null` when an action has never run. `next_run_at` is `null`
 when OpenSVC does not currently publish a next execution. The MCP preserves
 these values and the raw `schedule` and `require` expressions. It does not

@@ -398,10 +398,15 @@ objects used, `uses_truncated` telling it. The scope of the replicated files
 of a container, `sync_scope`, is given by `get_instance_status`, with the
 files.
 
+`rpo_breached_at`, from v3.0.0-rc42, is when the copy a resource keeps on the
+node breaches, or breached, its recovery point objective: past it, the node
+taking over would lose more data than allowed. Absent when it keeps none.
+
 `config_flags` preserves `is_disabled`, `is_monitored`, and `is_standby` from
 the daemon resource `config` section. `status_flags` separately preserves
 `disable`, `monitor`, `optional`, `standby`, and `encap` from the daemon
-resource `status` section. Either object is `null` when its source section is
+resource `status` section, and `stopped`, only when true: the resource was
+stopped on purpose, and the daemon does not start it again on its own. Either object is `null` when its source section is
 absent. The MCP does not combine these values with a logical OR and does not
 let a status value overwrite configuration intent. A difference between the
 two sources remains visible for agent analysis.

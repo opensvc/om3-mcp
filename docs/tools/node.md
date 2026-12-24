@@ -256,7 +256,11 @@ limiter, the DNS nameservers (at most 32), the scheduler running jobs and
 concurrency limit, and the instance-monitor runner concurrency limit. The
 collector URL is not returned verbatim: its scheme and host are exposed, while
 user information, non-root paths, queries, and fragments are omitted and
-reported through redaction flags.
+reported through redaction flags. The collector also gives `speaker`, the node
+this one takes for the one sending the data of the cluster to the collector,
+from v3.0.0-rc61, and, on the speaker, `unreachable_since`, when it found the
+collector unreachable, from v3.0.0-rc69: the scheduler holds the jobs feeding
+it meanwhile. Each is absent when there is none.
 
 From v3.0.0-rc76, the DNS subsystem also says how far the daemon is in
 serving the zones of the cluster to the nameserver of the node:
@@ -1280,19 +1284,19 @@ requires the global `root` grant for this endpoint.
 | `exec_id` | No | — | Canonical UUID | `EXEC_ID` filter |
 | `session_id` | No | — | Canonical UUID | `SESSION_ID` filter |
 | `orchestration_id` | No | — | Canonical UUID | `ORCHESTRATION_ID` filter |
+| `since`, `until` | No | — | Negative duration, as `-90m`, or RFC 3339 time | Window read |
 
 The ids are sent in lower case, as the daemon logs them.
-
-The MCP requests one extra entry to detect omission of older entries. It
-| `since`, `until` | No | — | Negative duration, as `-90m`, or RFC 3339 time | Window read |
-consumes the SSE stream to EOF, retains at most `lines` entries in chronological
-order, and returns ordinary JSON. `follow` is always `false`.
 
 `since` and `until` bound the read in time, the `lines` being then the last
 ones of the window: move `until` back to read further. A duration is judged on
 the clock of the node. A daemon of before v3.0.0-rc77 ignores both and answers
 its last lines: an entry more than a minute out of the window fails the read,
 the error saying so, rather than being taken for one of the window.
+
+The MCP requests one extra entry to detect omission of older entries. It
+consumes the SSE stream to EOF, retains at most `lines` entries in chronological
+order, and returns ordinary JSON. `follow` is always `false`.
 
 The output contains `provenance`, `node`, the effective `lines`, `count`,
 `entries`, `truncated`, and `ids` (the id filters applied); `component`,

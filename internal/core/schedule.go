@@ -24,6 +24,9 @@ const (
 	maxScheduleIdentityRunes   = 512
 	maxScheduleExpressionRunes = 4096
 	maxSchedulePageRunes       = 128 << 10
+	// maxScheduleEvents bounds the events running an action, each of at most
+	// maxScheduleIdentityRunes, as the pace and the reason.
+	maxScheduleEvents = 20
 )
 
 type ListSchedulesOptions struct {
@@ -52,13 +55,15 @@ type ScheduleEntry struct {
 	Key                string  `json:"key" jsonschema:"configuration key that defines this schedule"`
 	Action             string  `json:"action" jsonschema:"OpenSVC action launched by this schedule"`
 	Schedule           string  `json:"schedule" jsonschema:"raw OpenSVC schedule expression without MCP interpretation; empty when the task is not scheduled"`
-	Scheduled          bool    `json:"scheduled" jsonschema:"false when the task has no schedule expression: OpenSVC does not run it on a schedule, a normal state, not an error"`
+	Scheduled          bool    `json:"scheduled" jsonschema:"false when the task has no schedule expression: OpenSVC does not run it on a schedule, a normal state, not an error; the events of on, when given, still run it"`
 	LastRunAt          *string `json:"last_run_at" jsonschema:"last execution timestamp reported by OpenSVC, or null when the action has never run"`
 	NextRunAt          *string `json:"next_run_at" jsonschema:"next execution timestamp reported by OpenSVC, or null when no next run is scheduled"`
+	Reason             string  `json:"reason,omitempty" jsonschema:"why the scheduler leaves the action unplanned, as runs on n1 on a node leaving it to another; absent for an action planned, and from daemons before v3.0.0-rc78"`
 	MaxParallel        int     `json:"max_parallel" jsonschema:"maximum parallel executions reported by OpenSVC"`
 	Require            string  `json:"require" jsonschema:"raw OpenSVC resource requirement expression; empty when none is configured"`
 	RequireCollector   bool    `json:"require_collector" jsonschema:"whether OpenSVC requires collector availability before running the action"`
 	RequireProvisioned bool    `json:"require_provisioned" jsonschema:"whether OpenSVC requires the object to be provisioned before running the action"`
+	ScheduleTriggers
 }
 
 type daemonScheduleList struct {
@@ -82,6 +87,8 @@ type daemonScheduleItem struct {
 		RequireCollector   bool    `json:"require_collector"`
 		RequireProvisioned bool    `json:"require_provisioned"`
 		Schedule           string  `json:"schedule"`
+		Reason             string  `json:"reason"`
+		ScheduleTriggers
 	} `json:"data"`
 }
 
@@ -289,7 +296,18 @@ func projectScheduleEntry(raw daemonScheduleItem, target scheduleTarget) (Schedu
 	if err := validateScheduleTimestamp("next_run_at", raw.Data.NextRunAt); err != nil {
 		return ScheduleEntry{}, err
 	}
+	triggers := raw.Data.ScheduleTriggers
+	triggers.On, _ = boundedStrings(triggers.On, maxScheduleEvents)
+	for index, event := range triggers.On {
+		triggers.On[index] = boundedDaemonText(event, maxScheduleIdentityRunes)
+	}
+	if len(triggers.On) == 0 {
+		triggers.On = nil
+	}
+	triggers.Pace = boundedDaemonText(triggers.Pace, maxScheduleIdentityRunes)
 	return ScheduleEntry{
+		Reason:             boundedDaemonText(raw.Data.Reason, maxScheduleIdentityRunes),
+		ScheduleTriggers:   triggers,
 		Object:             raw.Meta.Object,
 		Node:               raw.Meta.Node,
 		Key:                raw.Data.Key,
@@ -367,7 +385,8 @@ func validateScheduleCursor(cursor string) error {
 
 func scheduleEntryRunes(entry ScheduleEntry) int {
 	count := len([]rune(entry.Object)) + len([]rune(entry.Node)) + len([]rune(entry.Key)) +
-		len([]rune(entry.Action)) + len([]rune(entry.Schedule)) + len([]rune(entry.Require))
+		len([]rune(entry.Action)) + len([]rune(entry.Schedule)) + len([]rune(entry.Require)) +
+		len([]rune(entry.Pace)) + len([]rune(entry.Reason)) + len([]rune(strings.Join(entry.On, "")))
 	if entry.LastRunAt != nil {
 		count += len([]rune(*entry.LastRunAt))
 	}

@@ -147,6 +147,9 @@ type DaemonCollectorSubsystem struct {
 	CreatedAt    string                  `json:"created_at" jsonschema:"the subsystem creation timestamp reported by OpenSVC"`
 	UpdatedAt    string                  `json:"updated_at" jsonschema:"the subsystem update timestamp reported by OpenSVC"`
 	Endpoint     DaemonCollectorEndpoint `json:"endpoint" jsonschema:"credential-safe projection of the collector URL reported by OpenSVC"`
+	Speaker      string                  `json:"speaker,omitempty" jsonschema:"the node this one takes for the speaker, the one sending the data of the cluster to the collector; absent when none, and from daemons before v3.0.0-rc61"`
+	// UnreachableSince is set by the speaker only.
+	UnreachableSince string `json:"unreachable_since,omitempty" jsonschema:"when the speaker found the collector unreachable, a name not resolved or a connection refused: the scheduler holds the jobs feeding the collector meanwhile; absent once it answers, on the other nodes, and from daemons before v3.0.0-rc69"`
 }
 
 type DaemonCollectorEndpoint struct {
@@ -215,7 +218,9 @@ type daemonDNSStatus struct {
 
 type daemonCollectorStatus struct {
 	daemonSubsystemStatus
-	URL string `json:"url"`
+	URL              string `json:"url"`
+	Speaker          string `json:"speaker"`
+	UnreachableSince string `json:"unreachable_since"`
 }
 
 type daemonSchedulerStatus struct {
@@ -458,11 +463,12 @@ type clusterStatusResponse struct {
 			// with instances.
 			Instance map[string]struct {
 				Monitor *struct {
-					State          string `json:"state"`
-					StateUpdatedAt string `json:"state_updated_at"`
-					StateReason    string `json:"state_reason"`
-					GlobalExpect   string `json:"global_expect"`
-					LocalExpect    string `json:"local_expect"`
+					State          string   `json:"state"`
+					StateUpdatedAt string   `json:"state_updated_at"`
+					StateReason    string   `json:"state_reason"`
+					Issues         []string `json:"issues"`
+					GlobalExpect   string   `json:"global_expect"`
+					LocalExpect    string   `json:"local_expect"`
 				} `json:"monitor"`
 				Status *clusterInstanceStatus `json:"status"`
 				Config *struct {
@@ -536,6 +542,7 @@ func daemonSubsystems(raw clusterNodeDaemon) DaemonSubsystems {
 		result.Collector = &DaemonCollectorSubsystem{
 			State: value.State, ConfiguredAt: value.ConfiguredAt, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 			Endpoint: daemonCollectorEndpoint(value.URL),
+			Speaker:  value.Speaker, UnreachableSince: setTimeOrEmpty(value.UnreachableSince),
 		}
 	}
 	if value := raw.Scheduler; value != nil {

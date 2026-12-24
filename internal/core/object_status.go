@@ -28,12 +28,21 @@ type ObjectStatus struct {
 	InstanceCount    int                    `json:"instance_count" jsonschema:"the number of instances included in the object status"`
 	InstanceNodes    []string               `json:"instance_nodes" jsonschema:"the sorted node names with an object instance"`
 	UnreportedNodes  []string               `json:"unreported_nodes,omitempty" jsonschema:"the nodes of the scope whose instance the daemon answering does not know: the availability and the counts leave it out, and it may be up there. The node is down, or its data is ignored, data_ignored in get_node_status, as during an upgrade; absent when every instance is known"`
+	Flex             *InstanceFlexConfig    `json:"flex,omitempty" jsonschema:"for a flex object, the instances it wants up: target, between min and max; to read beside up_instances_count; absent for the other topologies"`
+	Volume           *ObjectVolume          `json:"volume,omitempty" jsonschema:"for a vol, the pool that served it, its size and what it holds; absent for the other kinds"`
 	// Datastore, Registry and Store are what the configuration of an
 	// object holding keys says of it, from daemons of v3.0.0-rc74 on, as
 	// the node that last published the configuration read it.
 	Datastore *ObjectDatastore `json:"datastore,omitempty" jsonschema:"for an object holding keys, a cfg, sec, usr, registry or store, and with later daemons an array: its keys counted, their size and the namespaces it is shared with, never their names nor values; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
 	Registry  *ObjectRegistry  `json:"registry,omitempty" jsonschema:"for a registry: the server its pulls log in to, and as whom; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
 	Store     *ObjectStore     `json:"store,omitempty" jsonschema:"for a store: the tool keeping the backups, and where, credentials left out; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
+}
+
+// ObjectVolume is the storage of a vol object.
+type ObjectVolume struct {
+	Pool      string `json:"pool" jsonschema:"the pool that served the volume"`
+	SizeBytes int64  `json:"size_bytes" jsonschema:"the size of the volume in bytes"`
+	UsedBytes *int64 `json:"used_bytes,omitempty" jsonschema:"what the volume holds in bytes, the most an instance measured; absent when none measured it, and from daemons before v3.0.0-rc74"`
 }
 
 // ObjectDatastore is what an object holding keys has in common with the
@@ -146,6 +155,10 @@ type daemonObjectData struct {
 	Datastore        *daemonDatastore          `json:"datastore"`
 	Registry         *daemonRegistry           `json:"registry"`
 	Store            *daemonStore              `json:"store"`
+	Flex             *InstanceFlexConfig       `json:"flex"`
+	Pool             string                    `json:"pool"`
+	Size             int64                     `json:"size"`
+	Used             *int64                    `json:"used"`
 }
 
 func (d *daemonObjectData) UnmarshalJSON(data []byte) error {
@@ -208,6 +221,10 @@ func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatu
 		Datastore:        objectDatastore(data.Datastore),
 		Registry:         objectRegistry(data.Registry),
 		Store:            objectStore(data.Store),
+		Flex:             data.Flex,
+	}
+	if reference.Kind == "vol" && data.Pool != "" {
+		result.Volume = &ObjectVolume{Pool: boundedDaemonText(data.Pool, maxObjectStoreURLRunes), SizeBytes: data.Size, UsedBytes: data.Used}
 	}
 	if data.Availability != nil {
 		result.Availability = *data.Availability

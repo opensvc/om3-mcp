@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 )
 
@@ -39,6 +40,8 @@ type PoolVolume struct {
 	Pool              string       `json:"pool" jsonschema:"the pool that served the volume"`
 	SizeBytes         int64        `json:"size_bytes" jsonschema:"the size the pool served the volume with"`
 	IsOrphan          bool         `json:"is_orphan" jsonschema:"whether the pool the volume was served by is no longer known to the cluster; not whether an object uses it, which children tells"`
+	Nodes             []string     `json:"nodes,omitempty" jsonschema:"the nodes holding the volume, a copy on each for a replicated pool, whichever of them its users run on, sorted, at most 32; absent when none is told, and from daemons before v3.0.0-rc57"`
+	NodesTruncated    bool         `json:"nodes_truncated,omitempty" jsonschema:"whether nodes were omitted after 32 entries"`
 	Children          []string     `json:"children" jsonschema:"the objects using the volume, at most 32, each <path>@<node> for a volume resource of a svc; empty, no object uses it"`
 	ChildrenTruncated bool         `json:"children_truncated" jsonschema:"whether children were omitted after 32 entries"`
 	Charges           []PoolCharge `json:"charges" jsonschema:"what the volume takes of pools other than the one that served it, sorted by pool"`
@@ -60,6 +63,7 @@ type daemonPoolVolume struct {
 	Size     int64            `json:"size"`
 	IsOrphan bool             `json:"is_orphan"`
 	Children []string         `json:"children"`
+	Nodes    []string         `json:"nodes"`
 	Charges  map[string]int64 `json:"charges"`
 }
 
@@ -135,6 +139,10 @@ func projectPoolVolume(item daemonPoolVolume) PoolVolume {
 	for i, child := range children {
 		children[i] = boundedPoolText(child)
 	}
+	nodes, nodesTruncated := boundedStrings(slices.Sorted(slices.Values(item.Nodes)), maxPoolVolumeChildren)
+	for i, node := range nodes {
+		nodes[i] = boundedPoolText(node)
+	}
 	pools := make([]string, 0, len(item.Charges))
 	for name := range item.Charges {
 		pools = append(pools, name)
@@ -149,6 +157,8 @@ func projectPoolVolume(item daemonPoolVolume) PoolVolume {
 		Pool:              boundedPoolText(item.Pool),
 		SizeBytes:         item.Size,
 		IsOrphan:          item.IsOrphan,
+		Nodes:             nodes,
+		NodesTruncated:    nodesTruncated,
 		Children:          children,
 		ChildrenTruncated: childrenTruncated,
 		Charges:           charges,

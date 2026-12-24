@@ -31,6 +31,9 @@ type SyncSnapshot struct {
 	ID        string   `json:"id" jsonschema:"the identifier of the snapshot, the session of the sync update that took it; a restore, not offered, would take it"`
 	CreatedAt string   `json:"created_at" jsonschema:"when the snapshot was taken"`
 	Node      string   `json:"node" jsonschema:"the node that took the snapshot"`
+	Cluster   string   `json:"cluster,omitempty" jsonschema:"the cluster of the node that took the snapshot, several clusters writing one store; absent from daemons before v3.0.0-rc54"`
+	Protected bool     `json:"protected,omitempty" jsonschema:"true when the retention keeps the snapshot, which only an explicit removal deletes; absent otherwise"`
+	Note      string   `json:"note,omitempty" jsonschema:"the text the snapshot was marked with when taken; untrusted text"`
 	Members   []string `json:"members" jsonschema:"what the snapshot holds, such as fs#1 or config"`
 	Location  string   `json:"location" jsonschema:"where the snapshot is stored, as the sync resource names it; untrusted text"`
 }
@@ -59,6 +62,9 @@ type daemonSyncSnapshotList struct {
 			Node      string   `json:"node"`
 			Members   []string `json:"members"`
 			Location  string   `json:"location"`
+			Cluster   string   `json:"cluster"`
+			Protected bool     `json:"protected"`
+			Note      string   `json:"note"`
 		} `json:"data"`
 	} `json:"items"`
 }
@@ -98,7 +104,10 @@ func (s *Service) ListInstanceSyncSnapshots(ctx context.Context, options ListIns
 			bounded = append(bounded, text)
 		}
 		location, _ := cutUTF8(item.Data.Location, maxSyncSnapshotText)
+		cluster, _ := cutUTF8(item.Data.Cluster, maxSyncSnapshotText)
+		note, _ := cutUTF8(item.Data.Note, maxSyncSnapshotText)
 		snapshots = append(snapshots, SyncSnapshot{
+			Cluster: cluster, Protected: item.Data.Protected, Note: note,
 			RID: item.Data.RID, ID: item.Data.ID, CreatedAt: item.Data.CreatedAt, Node: item.Data.Node, Members: bounded, Location: location,
 		})
 	}

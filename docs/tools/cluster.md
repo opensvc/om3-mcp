@@ -260,24 +260,27 @@ status.
 Actor records preserve path, availability, overall, provisioned, frozen,
 placement state and policy, orchestration mode, topology, priority, scope,
 up-instance count, update timestamp, and the instances whose monitor is not
-idle. Paths and scope names are sorted only
+idle or has issues. Paths and scope names are sorted only
 for stable output.
 
 `instance_monitors` lists, for each actor record, the instances whose exact
-monitor state is not `idle`, read from `cluster.node.<node>.instance.<path>`
+monitor state is not `idle`, or whose monitor has `issues`, read from `cluster.node.<node>.instance.<path>`
 of the same snapshot: node, state, state update timestamp, global target
 state and, when the daemon gives one, `state_reason`, sorted by node.
 `state_reason` is the daemon's own words on why an instance is in a failure
 state the state alone does not explain, such as a wait for a hard affinity
 given up; it is cut after 500 characters with `state_reason_truncated`, and
-absent from daemons older than the field. `instance_monitors_total` gives their number before
+absent from daemons older than the field. `issues` is what keeps the instance
+from being orchestrated as usual, at most 10 of 500 characters each, from
+v3.0.0-rc69. `instance_monitors_total` gives their number before
 the limits. The list holds at most 50 entries per object and 200 per page,
 spent in path order: an orchestration of every instance at once, a cluster
 boot for instance, would otherwise fill a page with up to 10,000 entries.
 An object cut by either limit sets `instance_monitors_truncated`, and the
 page sets `objects.instance_monitors_truncated` when its own limit cut one.
 The three fields are absent when no instance of the object reports a monitor
-other than `idle`: every instance is `idle`, or none reports a monitor.
+other than `idle` nor an issue: every instance is `idle`, or none reports a
+monitor.
 Leaving `idle` out only bounds the size: a `provision failed`, a `starting` or
 an unknown state are listed alike, and an instance in failure is visible here
 even when the object's aggregate `overall` is `down`.
