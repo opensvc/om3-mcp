@@ -53,8 +53,8 @@ type GetInstanceLogsInput struct {
 	Path  string `json:"path" jsonschema:"the exact canonical OpenSVC object path returned by list_cluster_objects"`
 	Node  string `json:"node" jsonschema:"the exact node name hosting the instance whose OpenSVC logs are requested"`
 	Lines int    `json:"lines,omitempty" jsonschema:"optional maximum number of recent log entries between 1 and 100; defaults to 50"`
-	Since string `json:"since,omitempty" jsonschema:"optional start of the window to read: a negative duration before now, as -90m or -24h, or a RFC 3339 time; lines are then the last ones of the window. Refused by a node before v3.0.0-rc77 answering out of it"`
-	Until string `json:"until,omitempty" jsonschema:"optional end of the window to read, as since"`
+	Since string `json:"since,omitempty" jsonschema:"optional start of the window to read: a negative duration before now, as -90m, or a RFC 3339 time; lines are then the last ones of the window, of 24 hours at most. An error with a node before v3.0.0-rc77 answering out of the window"`
+	Until string `json:"until,omitempty" jsonschema:"optional end of the window to read, as since, which it requires; now by default"`
 }
 
 type GetInstanceLogsOutput = core.InstanceLogList
@@ -81,7 +81,7 @@ func RegisterInstanceTools(registrar *Registrar, service *core.Service) error {
 		&mcp.Tool{
 			Name:        "get_instance_logs",
 			Title:       "Get instance logs",
-			Description: "Read bounded recent OpenSVC orchestration and daemon logs for one exact object instance: they hold the errors of its actions, such as the cause of a start failed, a command not found, a device missing or an image not pulled, which its status does not keep. since and until read a window of time, as around a failure older than the last lines. This finite read does not follow the stream and does not return workload stdout or stderr; the daemon currently requires root access for this endpoint.",
+			Description: "Read bounded recent OpenSVC orchestration and daemon logs for one exact object instance: they hold the errors of its actions, such as the cause of a start failed, a command not found, a device missing or an image not pulled, which its status does not keep. since and until read a window of time, as around a failure older than the last lines: 24 hours at most, moved back to read further. This finite read does not follow the stream and does not return workload stdout or stderr; it requires guest or higher on the namespace of the object, and root before v3.0.0-rc54.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetInstanceLogsInput) (*mcp.CallToolResult, GetInstanceLogsOutput, error) {

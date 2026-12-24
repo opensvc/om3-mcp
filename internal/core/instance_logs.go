@@ -119,10 +119,12 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 		"follow": {"false"},
 		"lines":  {fmt.Sprintf("%d", lines+1)},
 	}
-	window, err := options.LogWindow.query(query, time.Now())
+	times, err := options.LogWindow.times(time.Now(), maxLogWindow)
 	if err != nil {
 		return InstanceLogList{}, err
 	}
+	window := times.window()
+	window.addTo(query)
 	entries := make([]InstanceLogEntry, 0, lines+1)
 	err = getter.GetSSE(ctx, endpoint, query, func(event string, _ string, data []byte) error {
 		if event != "" && event != "log" {
@@ -132,7 +134,7 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 		if err != nil {
 			return err
 		}
-		if err := window.check(node, entry.Timestamp); err != nil {
+		if err := times.check(node, data, entry.Timestamp); err != nil {
 			return err
 		}
 		entries = append(entries, entry)
@@ -156,7 +158,7 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 	}
 	return InstanceLogList{
 		Provenance: s.newProvenance(),
-		Object:     reference, Node: node, LogWindow: options.LogWindow, Lines: lines, Count: len(entries),
+		Object:     reference, Node: node, LogWindow: window, Lines: lines, Count: len(entries),
 		Entries: entries, Truncated: truncated,
 	}, nil
 }
@@ -237,7 +239,7 @@ func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode stri
 // agents and as SESSION_ID/session_id now.
 func (envelope daemonInstanceLogEnvelope) payload() (daemonInstanceLogPayload, error) {
 	payload := daemonInstanceLogPayload{
-		Timestamp: envelope.Timestamp, Level: envelope.Level, Message: envelope.Message,
+		Timestamp: journalTime(envelope.Timestamp), Level: envelope.Level, Message: envelope.Message,
 		Node: envelope.Node, Object: envelope.Object, Component: envelope.Component,
 		ResourceID: envelope.ResourceID, SessionID: envelope.SessionID, LegacySessionID: envelope.LegacySessionID,
 		ExecID: envelope.ExecID, EventID: envelope.EventID,

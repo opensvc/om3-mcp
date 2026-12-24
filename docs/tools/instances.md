@@ -461,10 +461,9 @@ The request reads journal records available when the call starts. It does not
 run resource drivers, refresh instance status, or change daemon state. The tool
 is read-only, non-destructive, and closed-world.
 
-OpenSVC delegates this instance route to its node-log handler, which requires
-the global `root` grant. A namespace `guest`, `operator`, or `admin` grant is
-not sufficient, even though the outer instance handler first checks namespace
-visibility.
+The route requires a `guest`, `operator`, or `admin` grant on the namespace of
+the object, or `root`. Before v3.0.0-rc54, the node-log handler it is delegated
+to requires the global `root` grant.
 
 #### Input
 
@@ -473,7 +472,7 @@ visibility.
 | `path` | Yes | — | Exact object path | Canonical object path |
 | `node` | Yes | — | 255 characters | Exact node hosting the instance |
 | `lines` | No | 50 | 1..100 | Maximum recent entries returned |
-| `since`, `until` | No | — | Negative duration, or RFC 3339 time | Window read, as [`get_node_logs`](node.md#get_node_logs) takes it |
+| `since`, `until` | No | — | Negative duration, or RFC 3339 time, at most 64 characters; `until` requires `since`; 24 hours at most | Window read, as [`get_node_logs`](node.md#get_node_logs) takes it |
 
 The MCP requests one extra daemon record to determine whether older entries
 were omitted. It then retains at most the requested number of most recent
@@ -548,6 +547,7 @@ Example input:
 |---|---|
 | `object` | Canonical object reference |
 | `node` | Exact queried node |
+| `since`, `until` | Bounds of the window read, in UTC; absent when not asked |
 | `lines` | Effective requested maximum, including the default |
 | `count` | Number of entries returned |
 | `entries` | Recent entries in chronological order |

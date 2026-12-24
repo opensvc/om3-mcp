@@ -619,10 +619,16 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 			query.Add("filter", match[0]+"="+match[1])
 		}
 	}
-	window, err := options.LogWindow.query(query, time.Now())
+	longest := maxLogWindow
+	if !query.Has("filter") {
+		longest = maxNodeLogWindow
+	}
+	times, err := options.LogWindow.times(time.Now(), longest)
 	if err != nil {
 		return NodeLogList{}, err
 	}
+	window := times.window()
+	window.addTo(query)
 	entries := make([]NodeLogEntry, 0, lines+1)
 	err = getter.GetSSE(ctx, endpoint, query, func(event string, _ string, data []byte) error {
 		if event != "" && event != "log" {
@@ -632,7 +638,7 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		if err != nil {
 			return err
 		}
-		if err := window.check(node, entry.Timestamp); err != nil {
+		if err := times.check(node, data, entry.Timestamp); err != nil {
 			return err
 		}
 		entries = append(entries, entry)
@@ -655,7 +661,7 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		entries = []NodeLogEntry{}
 	}
 	return NodeLogList{
-		Provenance: s.newProvenance(), Node: node, Component: component, IDs: ids, LogWindow: options.LogWindow,
+		Provenance: s.newProvenance(), Node: node, Component: component, IDs: ids, LogWindow: window,
 		Lines: lines, Count: len(entries), Entries: entries, Truncated: truncated,
 	}, nil
 }
@@ -745,14 +751,8 @@ func parseNodeLogEntry(data []byte, expectedNode string, expectedComponent strin
 	if message == "" {
 		return NodeLogEntry{}, fmt.Errorf("node log entry has no message")
 	}
-	timestamp := payload.Timestamp
-	if envelope.JSON == "" || timestamp == envelope.Timestamp {
-		if micros, err := strconv.ParseInt(timestamp, 10, 64); err == nil {
-			timestamp = time.UnixMicro(micros).UTC().Format(time.RFC3339Nano)
-		}
-	}
 	return NodeLogEntry{
-		Timestamp:        boundInstanceLogField(timestamp),
+		Timestamp:        boundInstanceLogField(payload.Timestamp),
 		Level:            strings.ToLower(boundInstanceLogField(payload.Level)),
 		Priority:         boundInstanceLogField(envelope.Priority),
 		Message:          message,
