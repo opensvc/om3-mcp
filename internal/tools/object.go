@@ -160,9 +160,9 @@ func RegisterObjectTools(registrar *Registrar, service *core.Service) error {
 		&mcp.Tool{
 			Name:  "get_object_status",
 			Title: "Get object status",
-			Description: "Inspect the last-known aggregate operational status and instance placement of one exact OpenSVC object. This read-only call does not refresh instance drivers; use updated_at to assess freshness before drilling into instance or resource details. An object told down with unreported_nodes may be up on one of them. " +
+			Description: "Inspect the last-known aggregate operational status of one exact OpenSVC object, and the state of its instance on each node: where it runs. This read-only call does not refresh instance drivers; use updated_at to assess freshness before drilling into instance or resource details. An object told down with unreported_nodes may be up on one of them. " +
 				"An object holding keys, a cfg, sec, usr, registry or store, and with later daemons an array, gives its keys counted, their size and the namespaces it is shared with, never their names nor values; a registry the server its pulls log in to, and a store the tool keeping the backups and where, its URL without its user information, query and fragment, which may hold credentials. " +
-				"A path the user gives is read here directly: a path that does not exist, or that the caller may not see, is refused with that reason, so no listing is needed to check it first.",
+				"A path the user gives is read here directly: a path that does not exist, or that the caller may not see, is refused with that reason, and when its delete was asked for if the daemon still has a record of it, else get_node_logs with path may tell, so no listing is needed to check it first.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetObjectStatusInput) (*mcp.CallToolResult, GetObjectStatusOutput, error) {

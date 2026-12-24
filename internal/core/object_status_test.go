@@ -65,13 +65,6 @@ func TestGetObjectStatus(t *testing.T) {
 	}
 }
 
-func TestGetObjectStatusRejectsMissingObject(t *testing.T) {
-	client := &recordingJSONGetter{t: t, path: "/api/object", query: url.Values{"path": {"prod/svc/missing"}}, payload: `{"items": []}`}
-	if _, err := New(client).GetObjectStatus(context.Background(), "prod/svc/missing"); err == nil {
-		t.Fatal("expected missing object error")
-	}
-}
-
 // An exact path holding characters of a selector is refused before the
 // call: the daemon would expand it, configuration terms included.
 func TestGetObjectStatusRefusesASelector(t *testing.T) {

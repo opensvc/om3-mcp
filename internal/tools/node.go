@@ -41,14 +41,16 @@ type GetNodeConfigInput struct {
 type GetNodeConfigOutput = core.NodeConfig
 
 type GetNodeLogsInput struct {
-	Node            string `json:"node" jsonschema:"required exact OpenSVC node name; no wildcard or selector"`
-	Lines           int    `json:"lines,omitempty" jsonschema:"optional maximum number of recent log entries between 1 and 100; defaults to 50"`
-	Component       string `json:"component,omitempty" jsonschema:"optional exact OpenSVC component such as daemon/hbctrl; filters the journal PKG field"`
-	ExecID          string `json:"exec_id,omitempty" jsonschema:"optional canonical UUID of a daemon execution, as listed by list_daemon_executions; keeps the entries logged under it"`
-	SessionID       string `json:"session_id,omitempty" jsonschema:"optional canonical UUID of a session; keeps the entries logged under it on this node"`
-	OrchestrationID string `json:"orchestration_id,omitempty" jsonschema:"optional canonical UUID of an orchestration; keeps the entries logged under it on this node"`
-	Since           string `json:"since,omitempty" jsonschema:"optional start of the window to read: a negative duration before now, as -30m, or a RFC 3339 time; lines are then the last ones of the window, of an hour at most, 24 hours with component or an id. An error with a node before v3.0.0-rc77 answering out of the window"`
-	Until           string `json:"until,omitempty" jsonschema:"optional end of the window to read, as since, which it requires; now by default"`
+	Node            string   `json:"node" jsonschema:"required exact OpenSVC node name; no wildcard or selector"`
+	Lines           int      `json:"lines,omitempty" jsonschema:"optional maximum number of recent log entries between 1 and 100; defaults to 50"`
+	Component       string   `json:"component,omitempty" jsonschema:"optional exact OpenSVC component such as daemon/hbctrl; filters the journal PKG field"`
+	ExecID          string   `json:"exec_id,omitempty" jsonschema:"optional canonical UUID of a daemon execution, as listed by list_daemon_executions; keeps the entries logged under it"`
+	SessionID       string   `json:"session_id,omitempty" jsonschema:"optional canonical UUID of a session; keeps the entries logged under it on this node"`
+	OrchestrationID string   `json:"orchestration_id,omitempty" jsonschema:"optional canonical UUID of an orchestration; keeps the entries logged under it on this node"`
+	Path            string   `json:"path,omitempty" jsonschema:"optional exact OpenSVC object path; keeps the entries about it on this node, even of an object deleted since"`
+	MinLevel        LogLevel `json:"min_level,omitempty" jsonschema:"optional level: error, or warn for the warnings and the errors; every entry by default"`
+	Since           string   `json:"since,omitempty" jsonschema:"optional start of the window to read: a negative duration before now, as -30m, or a RFC 3339 time; lines are then the last ones of the window, of an hour at most, 24 hours with component, path, min_level or an id. An error with a node before v3.0.0-rc77 answering out of the window"`
+	Until           string   `json:"until,omitempty" jsonschema:"optional end of the window to read, as since, which it requires; now by default"`
 }
 
 type GetNodeLogsOutput = core.NodeLogList
@@ -257,14 +259,15 @@ func RegisterNodeTools(registrar *Registrar, service *core.Service) error {
 		&mcp.Tool{
 			Name:  "get_node_logs",
 			Title: "Get node logs",
-			Description: "Read bounded recent OpenSVC om journal entries on one exact node, optionally filtering by OpenSVC component and by the daemon execution, session or orchestration id the entries were logged under. " +
-				"Use exec_id with the node of an execution from list_daemon_executions to read why it failed; a session or an orchestration may span several nodes, each read separately. since and until read a window of time, as around a failure older than the last lines: an hour at most, 24 hours with component or an id, moved back to read further. Includes the systemd unit when journald provides it. This finite read does not follow the stream, does not return systemd manager messages or workload stdout, and requires root; as of v3.0.0-rc54, a role on a namespace reads the entries of its objects only, fewer than lines.",
+			Description: "Read bounded recent OpenSVC om journal entries on one exact node, optionally filtering by level, object, OpenSVC component and the daemon execution, session or orchestration id the entries were logged under. To find what failed, give min_level error with since. " +
+				"Use exec_id with the node of an execution from list_daemon_executions to read why it failed; a session or an orchestration may span several nodes, each read separately. since and until read a window of time, as around a failure older than the last lines: an hour at most, 24 hours with a filter, moved back to read further. Includes the systemd unit when journald provides it. This finite read does not follow the stream, does not return systemd manager messages or workload stdout, and requires root; as of v3.0.0-rc54, a role on a namespace reads the entries of its objects only, out of the last lines of the node: fewer than lines, or none while they have some; path reads all of those of one object.",
 			Annotations: readOnlyClosedWorldAnnotations(),
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input GetNodeLogsInput) (*mcp.CallToolResult, GetNodeLogsOutput, error) {
 			logs, err := service.GetNodeLogs(ctx, core.GetNodeLogsOptions{
 				Node: input.Node, Lines: input.Lines, Component: input.Component,
 				ExecID: input.ExecID, SessionID: input.SessionID, OrchestrationID: input.OrchestrationID,
+				Path: input.Path, MinLevel: string(input.MinLevel),
 				LogWindow: core.LogWindow{Since: input.Since, Until: input.Until},
 			})
 			if err != nil {

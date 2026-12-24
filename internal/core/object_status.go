@@ -27,15 +27,58 @@ type ObjectStatus struct {
 	UpInstancesCount int                    `json:"up_instances_count" jsonschema:"the aggregate number of up instances reported by OpenSVC"`
 	InstanceCount    int                    `json:"instance_count" jsonschema:"the number of instances included in the object status"`
 	InstanceNodes    []string               `json:"instance_nodes" jsonschema:"the sorted node names with an object instance"`
-	UnreportedNodes  []string               `json:"unreported_nodes,omitempty" jsonschema:"the nodes of the scope whose instance the daemon answering does not know: the availability and the counts leave it out, and it may be up there. The node is down, or its data is ignored, data_ignored in get_node_status, as during an upgrade; absent when every instance is known"`
-	Flex             *InstanceFlexConfig    `json:"flex,omitempty" jsonschema:"for a flex object, the instances it wants up: target, between min and max; to read beside up_instances_count; absent for the other topologies"`
-	Volume           *ObjectVolume          `json:"volume,omitempty" jsonschema:"for a vol, the pool that served it, its size and what it holds; absent for the other kinds, and when the daemon gives none of them"`
+	// Instances saves the read of list_object_instances that followed most
+	// reads of an object, only to tell where it runs.
+	Instances          []ObjectStatusInstance `json:"instances" jsonschema:"the state of the instance on each node, sorted by node, at most 64: where the object runs; list_object_instances adds the issues, the targets and the resource counts"`
+	InstancesTruncated bool                   `json:"instances_truncated,omitempty" jsonschema:"whether instances were left out past 64"`
+	UnreportedNodes    []string               `json:"unreported_nodes,omitempty" jsonschema:"the nodes of the scope whose instance the daemon answering does not know: the availability and the counts leave it out, and it may be up there. The node is down, or its data is ignored, data_ignored in get_node_status, as during an upgrade; absent when every instance is known"`
+	Flex               *InstanceFlexConfig    `json:"flex,omitempty" jsonschema:"for a flex object, the instances it wants up: target, between min and max; to read beside up_instances_count; absent for the other topologies"`
+	Volume             *ObjectVolume          `json:"volume,omitempty" jsonschema:"for a vol, the pool that served it, its size and what it holds; absent for the other kinds, and when the daemon gives none of them"`
 	// Datastore, Registry and Store are what the configuration of an
 	// object holding keys says of it, from daemons of v3.0.0-rc74 on, as
 	// the node that last published the configuration read it.
 	Datastore *ObjectDatastore `json:"datastore,omitempty" jsonschema:"for an object holding keys, a cfg, sec, usr, registry or store, and with later daemons an array: its keys counted, their size and the namespaces it is shared with, never their names nor values; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
 	Registry  *ObjectRegistry  `json:"registry,omitempty" jsonschema:"for a registry: the server its pulls log in to, and as whom; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
 	Store     *ObjectStore     `json:"store,omitempty" jsonschema:"for a store: the tool keeping the backups, and where, credentials left out; absent for the other kinds, and when the node that last published the configuration runs a daemon of before v3.0.0-rc74"`
+}
+
+// ObjectStatusInstance is the state of an object on one node, as the object
+// status holds it.
+type ObjectStatusInstance struct {
+	Node          string `json:"node" jsonschema:"the node of the instance"`
+	Availability  string `json:"availability,omitempty" jsonschema:"the instance availability reported by OpenSVC; absent when the node publishes no status"`
+	Overall       string `json:"overall,omitempty" jsonschema:"the instance overall status reported by OpenSVC"`
+	Provisioned   string `json:"provisioned,omitempty" jsonschema:"the instance provisioned state reported by OpenSVC"`
+	MonitorState  string `json:"monitor_state,omitempty" jsonschema:"the instance monitor state, as idle, or start failed"`
+	FrozenAt      string `json:"frozen_at,omitempty" jsonschema:"when the instance was frozen; absent when it is not"`
+	StoppedAt     string `json:"stopped_at,omitempty" jsonschema:"when the instance was stopped on purpose; absent when it was not, and from daemons before v3.0.0-rc40"`
+	LastStartedAt string `json:"last_started_at,omitempty" jsonschema:"when the instance last started; absent when the node knows of no start"`
+	UpdatedAt     string `json:"updated_at,omitempty" jsonschema:"the last instance status update reported by OpenSVC; use it to assess freshness"`
+}
+
+const maxObjectStatusInstances = 64
+
+// objectStatusInstances projects the instances of an object on nodes, sorted.
+func objectStatusInstances(instances map[string]daemonInstance, nodes []string) []ObjectStatusInstance {
+	projected := make([]ObjectStatusInstance, 0, min(len(nodes), maxObjectStatusInstances))
+	for _, node := range nodes[:min(len(nodes), maxObjectStatusInstances)] {
+		raw := instances[node]
+		instance := ObjectStatusInstance{Node: node}
+		if raw.Status != nil {
+			instance.Availability = raw.Status.Availability
+			instance.Overall = raw.Status.Overall
+			instance.Provisioned = raw.Status.Provisioned
+			instance.FrozenAt = setTimeOrEmpty(raw.Status.FrozenAt)
+			instance.StoppedAt = setTimeOrEmpty(raw.Status.StoppedAt)
+			instance.LastStartedAt = setTimeOrEmpty(raw.Status.LastStartedAt)
+			instance.UpdatedAt = setTimeOrEmpty(raw.Status.UpdatedAt)
+		}
+		if raw.Monitor != nil {
+			instance.MonitorState = raw.Monitor.State
+		}
+		projected = append(projected, instance)
+	}
+	return projected
 }
 
 // ObjectVolume is the storage of a vol object.
@@ -181,7 +224,7 @@ func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatu
 		return ObjectStatus{}, fmt.Errorf("get object status: %w", err)
 	}
 	if len(response.Items) == 0 {
-		return ObjectStatus{}, fmt.Errorf("object %q was not found or is not visible to the caller", reference.Path)
+		return ObjectStatus{}, fmt.Errorf("object %q was not found or is not visible to the caller%s", reference.Path, s.objectDeletion(ctx, reference))
 	}
 	if len(response.Items) != 1 || response.Items[0].Meta.Object != reference.Path {
 		return ObjectStatus{}, fmt.Errorf("object status returned an unexpected selection for %q", reference.Path)
@@ -217,11 +260,14 @@ func (s *Service) GetObjectStatus(ctx context.Context, path string) (ObjectStatu
 		UpInstancesCount: data.UpInstancesCount,
 		InstanceCount:    len(nodes),
 		InstanceNodes:    nodes,
+		Instances:        objectStatusInstances(data.Instances, nodes),
 		UnreportedNodes:  unreported,
-		Datastore:        objectDatastore(data.Datastore),
-		Registry:         objectRegistry(data.Registry),
-		Store:            objectStore(data.Store),
-		Flex:             data.Flex,
+
+		InstancesTruncated: len(nodes) > maxObjectStatusInstances,
+		Datastore:          objectDatastore(data.Datastore),
+		Registry:           objectRegistry(data.Registry),
+		Store:              objectStore(data.Store),
+		Flex:               data.Flex,
 	}
 	if reference.Kind == "vol" && (data.Pool != "" || data.Size != 0 || data.Used != nil) {
 		result.Volume = &ObjectVolume{Pool: boundedDaemonText(data.Pool, maxObjectStoreURLRunes), SizeBytes: data.Size, UsedBytes: data.Used}

@@ -182,6 +182,10 @@ type GetNodeLogsOptions struct {
 	ExecID          string
 	SessionID       string
 	OrchestrationID string
+	// Path keeps the entries of one object, MinLevel those of this level and
+	// of the more severe ones.
+	Path     string
+	MinLevel string
 	LogWindow
 	// env are the variables given to the run whose journal is read, masked.
 	env []string
@@ -192,6 +196,8 @@ type NodeLogList struct {
 	Node       string     `json:"node" jsonschema:"the exact OpenSVC node whose journal was queried"`
 	Component  string     `json:"component,omitempty" jsonschema:"the exact OpenSVC component filter when requested"`
 	IDs        NodeLogIDs `json:"ids" jsonschema:"the daemon execution, session and orchestration id filters applied"`
+	Path       string     `json:"path,omitempty" jsonschema:"the exact object path filter when requested"`
+	MinLevel   string     `json:"min_level,omitempty" jsonschema:"the level filter when requested: error, or warn, which holds the errors too"`
 	LogWindow
 	Lines     int            `json:"lines" jsonschema:"the requested maximum number of recent log entries"`
 	Count     int            `json:"count" jsonschema:"the number of bounded log entries returned"`
@@ -603,6 +609,14 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 	if err != nil {
 		return NodeLogList{}, err
 	}
+	object := ""
+	if options.Path != "" {
+		reference, err := validateExactObjectPath(options.Path)
+		if err != nil {
+			return NodeLogList{}, err
+		}
+		object = reference.Path
+	}
 	getter, ok := s.client.(SSEGetter)
 	if !ok {
 		return NodeLogList{}, fmt.Errorf("OpenSVC daemon client does not support SSE requests")
@@ -619,8 +633,15 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 			query.Add("filter", match[0]+"="+match[1])
 		}
 	}
+	most, err := addMinLevel(query, options.MinLevel)
+	if err != nil {
+		return NodeLogList{}, err
+	}
+	if object != "" {
+		query.Set("paths", object)
+	}
 	longest := maxLogWindow
-	if !query.Has("filter") {
+	if !query.Has("filter") && !query.Has("paths") {
 		longest = maxNodeLogWindow
 	}
 	times, err := options.LogWindow.times(time.Now(), longest)
@@ -636,6 +657,12 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		}
 		entry, err := parseNodeLogEntry(data, node, component, ids, options.env)
 		if err != nil {
+			return err
+		}
+		if object != "" && entry.ObjectPath != object {
+			return fmt.Errorf("node log returned unexpected object %q", entry.ObjectPath)
+		}
+		if err := checkLogPriority(options.MinLevel, most, entry.Priority); err != nil {
 			return err
 		}
 		if err := times.check(node, data, entry.Timestamp); err != nil {
@@ -661,7 +688,7 @@ func (s *Service) GetNodeLogs(ctx context.Context, options GetNodeLogsOptions) (
 		entries = []NodeLogEntry{}
 	}
 	return NodeLogList{
-		Provenance: s.newProvenance(), Node: node, Component: component, IDs: ids, LogWindow: window,
+		Provenance: s.newProvenance(), Node: node, Component: component, IDs: ids, Path: object, MinLevel: options.MinLevel, LogWindow: window,
 		Lines: lines, Count: len(entries), Entries: entries, Truncated: truncated,
 	}, nil
 }

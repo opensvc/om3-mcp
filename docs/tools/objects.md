@@ -219,7 +219,8 @@ terms included: the MCP refuses before the call an exact path holding a
 character of a selector, `* ? [ ] , \ + ! = : < >` or a space, as it does for
 every tool taking one exact object path. The MCP requires exactly one returned
 object. This read does not execute status drivers: compare `updated_at` with
-the current time before relying on the state. Use `list_object_instances` to inspect per-node timestamps,
+the current time before relying on the state. Use `list_object_instances` for
+the issues, the targets and the resource counts of each instance,
 `get_instance_status` for one instance's cached configuration, monitor, and
 resource details, and `refresh_instance_status` when an explicit probe is
 necessary.
@@ -250,6 +251,17 @@ Wildcard paths are intentionally unsupported.
   "frozen": "unfrozen",
   "instance_count": 1,
   "instance_nodes": ["node-a"],
+  "instances": [
+    {
+      "node": "node-a",
+      "availability": "up",
+      "overall": "up",
+      "provisioned": "n/a",
+      "monitor_state": "idle",
+      "last_started_at": "2026-07-14T09:12:40.118205133+09:00",
+      "updated_at": "2026-07-15T14:31:02.780259555+09:00"
+    }
+  ],
   "object": {
     "kind": "svc",
     "name": "redis",
@@ -272,6 +284,21 @@ Wildcard paths are intentionally unsupported.
 `availability` is present only when the daemon publishes `avail` for the
 object. The MCP does not derive an actor classification from its presence or
 absence. Scope and instance node names are sorted.
+
+`instances` is the state of the instance on each node, sorted by node: where
+the object runs. `frozen_at`, `stopped_at` and `last_started_at` are absent when
+the instance is not frozen, was not stopped on purpose, or has no start known;
+a node publishing no status gives its name only. At most 64 are given,
+`instances_truncated` telling a cut: `list_object_instances` paginates them.
+
+An object not found is an error, which also tells, when the daemon has a record
+of it, when the last delete or purge of an object of this path was asked for,
+and its orchestration. The MCP then reads `GET /api/cluster/tombstone`, from
+v3.0.0-rc68, which gives a caller the records of the namespaces it is `guest` of.
+No record proves nothing: the daemon writes one only when a peer may still hold
+the configuration, and removes it once every peer was seen deleting its
+instance, a day later otherwise. The journal keeps the deletion longer:
+[`get_node_logs`](node.md#get_node_logs) with the `path` reads it.
 
 `unreported_nodes` are the nodes of the scope whose instance the daemon
 answering does not know: the node is down, or its data is ignored, as during an

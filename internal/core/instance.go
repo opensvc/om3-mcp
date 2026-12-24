@@ -139,6 +139,8 @@ func (s *daemonInstanceStatus) UnmarshalJSON(data []byte) error {
 
 type daemonResourceStatusData struct {
 	Status string `json:"status"`
+	// Info is left raw: each driver publishes its own facts.
+	Info json.RawMessage `json:"info"`
 }
 
 func (s *Service) ListObjectInstances(ctx context.Context, options ListObjectInstancesOptions) (ObjectInstanceList, error) {

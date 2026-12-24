@@ -72,7 +72,7 @@ func TestLogsAndExecutionsMaskEnvValues(t *testing.T) {
 		t.Errorf("node log %q", got)
 	}
 
-	entry, err := parseInstanceLogEntry([]byte(`{"MESSAGE":"om run --env 'TOKEN=clear value' --rid task#1"}`), "prod/svc/app", "node-a")
+	entry, _, err := parseInstanceLogEntry([]byte(`{"MESSAGE":"om run --env 'TOKEN=clear value' --rid task#1"}`), "prod/svc/app", "node-a")
 	if err != nil {
 		t.Fatal(err)
 	}

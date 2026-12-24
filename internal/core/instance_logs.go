@@ -23,6 +23,8 @@ type GetInstanceLogsOptions struct {
 	Path  string
 	Node  string
 	Lines int
+	// MinLevel keeps the entries of this level and of the more severe ones.
+	MinLevel string
 	LogWindow
 }
 
@@ -30,6 +32,7 @@ type InstanceLogList struct {
 	Provenance Provenance             `json:"provenance" jsonschema:"API source and MCP collection time of this result"`
 	Object     ClusterObjectReference `json:"object" jsonschema:"the canonical OpenSVC object reference"`
 	Node       string                 `json:"node" jsonschema:"the exact node hosting the queried object instance"`
+	MinLevel   string                 `json:"min_level,omitempty" jsonschema:"the level filter when requested: error, or warn, which holds the errors too"`
 	LogWindow
 	Lines     int                `json:"lines" jsonschema:"the requested maximum number of recent log entries"`
 	Count     int                `json:"count" jsonschema:"the number of bounded log entries returned"`
@@ -119,6 +122,10 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 		"follow": {"false"},
 		"lines":  {fmt.Sprintf("%d", lines+1)},
 	}
+	most, err := addMinLevel(query, options.MinLevel)
+	if err != nil {
+		return InstanceLogList{}, err
+	}
 	times, err := options.LogWindow.times(time.Now(), maxLogWindow)
 	if err != nil {
 		return InstanceLogList{}, err
@@ -130,8 +137,11 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 		if event != "" && event != "log" {
 			return fmt.Errorf("unexpected instance log SSE event %q", event)
 		}
-		entry, err := parseInstanceLogEntry(data, reference.Path, node)
+		entry, priority, err := parseInstanceLogEntry(data, reference.Path, node)
 		if err != nil {
+			return err
+		}
+		if err := checkLogPriority(options.MinLevel, most, priority); err != nil {
 			return err
 		}
 		if err := times.check(node, data, entry.Timestamp); err != nil {
@@ -158,7 +168,7 @@ func (s *Service) GetInstanceLogs(ctx context.Context, options GetInstanceLogsOp
 	}
 	return InstanceLogList{
 		Provenance: s.newProvenance(),
-		Object:     reference, Node: node, LogWindow: window, Lines: lines, Count: len(entries),
+		Object:     reference, Node: node, MinLevel: options.MinLevel, LogWindow: window, Lines: lines, Count: len(entries),
 		Entries: entries, Truncated: truncated,
 	}, nil
 }
@@ -195,21 +205,22 @@ func decodeJournalEntry(data []byte, envelope any) (bool, error) {
 	return string(fields["MESSAGE"]) == "null", json.Unmarshal(data, envelope)
 }
 
-func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode string) (InstanceLogEntry, error) {
-	var envelope daemonInstanceLogEnvelope
+// parseInstanceLogEntry reads an entry, and gives its journald priority too.
+func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode string) (InstanceLogEntry, string, error) {
+	var envelope daemonNodeLogEnvelope
 	leftOut, err := decodeJournalEntry(data, &envelope)
 	if err != nil {
-		return InstanceLogEntry{}, fmt.Errorf("decode instance log envelope: %w", err)
+		return InstanceLogEntry{}, "", fmt.Errorf("decode instance log envelope: %w", err)
 	}
 	payload, err := envelope.payload()
 	if err != nil {
-		return InstanceLogEntry{}, fmt.Errorf("decode nested OpenSVC instance log payload: %w", err)
+		return InstanceLogEntry{}, "", fmt.Errorf("decode nested OpenSVC instance log payload: %w", err)
 	}
 	if payload.Object != "" && payload.Object != expectedObject {
-		return InstanceLogEntry{}, fmt.Errorf("instance log returned unexpected object %q", payload.Object)
+		return InstanceLogEntry{}, "", fmt.Errorf("instance log returned unexpected object %q", payload.Object)
 	}
 	if payload.Node != "" && payload.Node != expectedNode {
-		return InstanceLogEntry{}, fmt.Errorf("instance log returned unexpected node %q", payload.Node)
+		return InstanceLogEntry{}, "", fmt.Errorf("instance log returned unexpected node %q", payload.Node)
 	}
 	payload.Message = normalizeInstanceLogText(maskEnvValues(payload.Message))
 	leftOut = leftOut && payload.Message == ""
@@ -217,7 +228,7 @@ func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode stri
 		payload.Message = logMessageLeftOut
 	}
 	if payload.Message == "" {
-		return InstanceLogEntry{}, fmt.Errorf("instance log entry has no message")
+		return InstanceLogEntry{}, "", fmt.Errorf("instance log entry has no message")
 	}
 	return InstanceLogEntry{
 		Timestamp:        boundInstanceLogField(payload.Timestamp),
@@ -231,7 +242,7 @@ func parseInstanceLogEntry(data []byte, expectedObject string, expectedNode stri
 		EventID:          boundInstanceLogField(payload.EventID),
 		RequestID:        boundInstanceLogField(payload.RequestID),
 		OrchestrationID:  boundInstanceLogField(payload.OrchestrationID),
-	}, nil
+	}, envelope.Priority, nil
 }
 
 // payload merges the journald fields of the envelope with the nested OpenSVC

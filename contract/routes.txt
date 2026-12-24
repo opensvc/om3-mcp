@@ -2,6 +2,7 @@ GET /api/auth/whoami
 GET /api/cluster/config/file
 GET /api/cluster/lock
 GET /api/cluster/status
+GET /api/cluster/tombstone
 GET /api/instance
 GET /api/network
 GET /api/network/ip
